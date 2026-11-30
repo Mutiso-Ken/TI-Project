@@ -208,6 +208,11 @@ Report 80030 "Bank Recon Smnt"
 
                 trigger OnAfterGetRecord()
                 begin
+                    // Show the entry only if it was still unreconciled as at this statement,
+                    // even if a later statement has since reconciled it (keeps the statement static)
+                    if not IsOutstandingAtStmt("Bank Account Ledger Entry") then
+                        CurrReport.Skip();
+
                     //"Bank Account Ledger Entry".SETRANGE("Posting Date",20000101D,"Bank Account Statement"."Statement Date");
                     //"Bank Account Ledger Entry".SETRANGE("Bank Account Ledger Entry"."Posting Date",20190101D,"Bank Account Statement"."Statement Date");
                     /*//"Bank Account Ledger Entry".SETFILTER("Bank Account Ledger Entry".Amount,'>%1',0);
@@ -244,12 +249,8 @@ Report 80030 "Bank Recon Smnt"
                     //StartDate := 20000101D;
                     //GLAccountRec.SETFILTER("No.", '%1..%2|%3', '100', '200', '300');
 
-                    "Bank Account Ledger Entry".SetRange(Open, true);
+                    // Open/closed status is evaluated as at the statement in OnAfterGetRecord
                     "Bank Account Ledger Entry".SetFilter("Posting Date", '%1..%2', 20190101D, "Bank Account Statement"."Statement Date");
-                    if "Bank Account Ledger Entry".Amount > 0 then
-                        DebitAmount := DebitAmount + "Bank Account Ledger Entry".Amount;
-                    if "Bank Account Ledger Entry".Amount < 0 then
-                        CreditAmount := CreditAmount + "Bank Account Ledger Entry".Amount;
                 end;
             }
 
@@ -260,6 +261,8 @@ Report 80030 "Bank Recon Smnt"
                 ReconBankBal := 0;
                 ComputerBankBal := 0;
                 DiffBankBal := 0;
+
+                BuildLaterStatements("Bank Account Statement");
 
                 if BankAccounts.Get("Bank Account Statement"."Bank Account No.") then begin
                     BankAccountName := BankAccounts.Name;
@@ -278,13 +281,14 @@ Report 80030 "Bank Recon Smnt"
                 BankAcLedgerEntry.Reset;
                 BankAcLedgerEntry.SetRange("Bank Account No.", "Bank Account Statement"."Bank Account No.");
                 BankAcLedgerEntry.SetFilter("Posting Date", '..%1', "Bank Account Statement"."Statement Date");
-                BankAcLedgerEntry.SetRange(Open, true);
                 if BankAcLedgerEntry.FindFirst then
                     repeat
-                        if BankAcLedgerEntry.Amount > 0 then
-                            DebitAmount += BankAcLedgerEntry.Amount;
-                        if BankAcLedgerEntry.Amount < 0 then
-                            CreditAmount += BankAcLedgerEntry.Amount;
+                        if IsOutstandingAtStmt(BankAcLedgerEntry) then begin
+                            if BankAcLedgerEntry.Amount > 0 then
+                                DebitAmount += BankAcLedgerEntry.Amount;
+                            if BankAcLedgerEntry.Amount < 0 then
+                                CreditAmount += BankAcLedgerEntry.Amount;
+                        end;
                     until BankAcLedgerEntry.Next = 0;
 
                 ReconBankBal := "Bank Account Statement"."Statement Ending Balance" + DebitAmount + CreditAmount;
@@ -331,5 +335,39 @@ Report 80030 "Bank Recon Smnt"
         StartDate: Date;
         "--JEFF--": Integer;
         BankAcLedgerEntry: Record "Bank Account Ledger Entry";
+        TempLaterStmt: Record "Bank Account Statement" temporary;
+
+    // Caches all statements of the same bank account posted after the given statement.
+    // An entry closed by one of these was still outstanding as at the given statement.
+    local procedure BuildLaterStatements(CurrStmt: Record "Bank Account Statement")
+    var
+        BankAccStmt: Record "Bank Account Statement";
+    begin
+        TempLaterStmt.Reset();
+        TempLaterStmt.DeleteAll();
+
+        BankAccStmt.SetRange("Bank Account No.", CurrStmt."Bank Account No.");
+        BankAccStmt.SetFilter("Statement Date", '%1..', CurrStmt."Statement Date");
+        if BankAccStmt.FindSet() then
+            repeat
+                if (BankAccStmt."Statement Date" > CurrStmt."Statement Date") or
+                   (BankAccStmt."Statement No." > CurrStmt."Statement No.")
+                then begin
+                    TempLaterStmt := BankAccStmt;
+                    TempLaterStmt.Insert();
+                end;
+            until BankAccStmt.Next() = 0;
+    end;
+
+    // True if the entry was unreconciled as at the current statement:
+    // still open today, or closed by a statement posted after the current one.
+    local procedure IsOutstandingAtStmt(BankAccLedgEntry: Record "Bank Account Ledger Entry"): Boolean
+    begin
+        if BankAccLedgEntry.Open then
+            exit(true);
+        if BankAccLedgEntry."Statement No." = '' then
+            exit(false);
+        exit(TempLaterStmt.Get(BankAccLedgEntry."Bank Account No.", BankAccLedgEntry."Statement No."));
+    end;
 }
 
