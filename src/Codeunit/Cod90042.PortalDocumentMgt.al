@@ -67,6 +67,32 @@ codeunit 90042 "Portal Document Mgt."
         Message(AttachedMsg, CleanFileName);
     end;
 
+    /// <summary>
+    /// Copies the attachment records of one document to another. Like the requisition -> RFQ
+    /// copy, only the record is copied: both documents point to the same file on the server.
+    /// </summary>
+    procedure CopyDocuments(FromDocumentNo: Code[100]; ToDocumentNo: Code[100]): Integer
+    var
+        SourceDocument: Record "Portal Documents";
+        NewDocument: Record "Portal Documents";
+        CopiedCount: Integer;
+    begin
+        SourceDocument.SetRange("Document Number", FromDocumentNo);
+        if SourceDocument.FindSet() then
+            repeat
+                NewDocument.Init();
+                NewDocument.TransferFields(SourceDocument, false);
+                NewDocument."Document Number" := ToDocumentNo;
+                NewDocument."Source Document No." := FromDocumentNo;
+                NewDocument."Shared With Vendors" := false;
+                NewDocument."Shared By" := '';
+                NewDocument."Shared On" := 0D;
+                NewDocument.Insert(true);
+                CopiedCount += 1;
+            until SourceDocument.Next() = 0;
+        exit(CopiedCount);
+    end;
+
     procedure GetDocumentFolder(DocumentNo: Code[100]): Text
     var
         FolderName: Text;

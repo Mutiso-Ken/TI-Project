@@ -228,6 +228,31 @@ Page 80101 "Payment Memo Card"
                         end;
                     end;
                 }
+                action(RaisePV)
+                {
+                    ApplicationArea = Basic, Suite;
+                    Caption = 'Raise PV';
+                    Image = MakeOrder;
+                    Promoted = true;
+                    PromotedCategory = Process;
+                    PromotedIsBig = true;
+                    ToolTip = 'Create a payment voucher from this payment memo. The narration, payee, dimensions and attachments are copied to the voucher.';
+
+                    trigger OnAction()
+                    var
+                        PaymentVoucher: Record "Payment Voucher";
+                        PaymentVoucherManagement: Codeunit "Payment Voucher Management";
+                        PVNo: Code[30];
+                    begin
+                        if not Confirm(RaisePVQst, false, Rec."No.") then
+                            exit;
+                        PVNo := PaymentVoucherManagement.CreatePVFromPaymentMemo(Rec);
+                        Commit();
+                        Message(PVRaisedMsg, PVNo, Rec."No.");
+                        if PaymentVoucher.Get(PVNo) then
+                            Page.Run(Page::"Payment Voucher Card", PaymentVoucher);
+                    end;
+                }
                 action("&Print")
                 {
                     ApplicationArea = Basic;
@@ -347,6 +372,8 @@ Page 80101 "Payment Memo Card"
         PurchaseLine3: Record "Purchase Line";
         PurchaseHeader: Record "Purchase Header";
         PurchasesPayablesSetup: Record "Purchases & Payables Setup";
+        RaisePVQst: Label 'Raise a payment voucher from payment memo %1?', Comment = '%1 = memo no.';
+        PVRaisedMsg: Label 'Payment voucher %1 has been created from payment memo %2.', Comment = '%1 = voucher no., %2 = memo no.';
 
     local procedure ApproveCalcInvDisc()
     begin

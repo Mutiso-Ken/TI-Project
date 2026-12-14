@@ -5,13 +5,66 @@ codeunit 50011 "Payment Voucher Management"
         OverdrawalErr: Label 'The system can not allow overdrawing of cash book %1 by %2.', Comment = '%1 = bank name, %2 = shortfall';
         NoLinesErr: Label 'Payment voucher %1 has no lines to post.', Comment = '%1 = voucher no.';
         CreditAccountMissingErr: Label 'Set up the Payables Credit Account in VAT Posting Setup %1 / %2 before posting payment voucher %3.', Comment = '%1 = VAT Bus. group, %2 = VAT Prod. group, %3 = voucher no.';
+        MemoAlreadyRaisedErr: Label 'Payment memo %1 has already been raised to payment voucher %2.', Comment = '%1 = memo no., %2 = voucher no.';
+        MemoNotApprovedErr: Label 'Payment memo %1 must be approved (Released) before a payment voucher can be raised.', Comment = '%1 = memo no.';
 
-    /// <summary>
-    /// Posts an approved payment voucher through the current user's general journal batch.
-    /// Credits the paying bank with the net amount, debits each line account with the gross
-    /// amount and credits withholding tax, withholding VAT and retention to the
-    /// "Payables Credit Account" of the matching VAT Posting Setup.
-    /// </summary>
+    procedure CreatePVFromPaymentMemo(PaymentMemo: Record "Purchase Header"): Code[30]
+    var
+        PaymentVoucher: Record "Payment Voucher";
+        ExistingPV: Record "Payment Voucher";
+        Employee: Record Employee;
+        PortalDocumentMgt: Codeunit "Portal Document Mgt.";
+        DimCode: Code[50];
+    begin
+        PaymentMemo.TestField(PM, true);
+        if PaymentMemo.Status <> PaymentMemo.Status::Released then
+            Error(MemoNotApprovedErr, PaymentMemo."No.");
+
+        ExistingPV.SetRange("Payment Memo No.", PaymentMemo."No.");
+        ExistingPV.SetFilter(Status, '<>%1', ExistingPV.Status::Rejected);
+        if ExistingPV.FindFirst() then
+            Error(MemoAlreadyRaisedErr, PaymentMemo."No.", ExistingPV."No.");
+
+        PaymentVoucher.Init();
+        PaymentVoucher."Payment Type" := PaymentVoucher."Payment Type"::"Payment Voucher";
+        PaymentVoucher.Validate("Payment Type");
+        PaymentVoucher.Insert(true);
+
+        PaymentVoucher."Payment Memo No." := PaymentMemo."No.";
+        PaymentVoucher."External Document No." := PaymentMemo."No.";
+        PaymentVoucher.Payee := PaymentMemo."Employee Name";
+        if PaymentMemo.Background <> '' then
+            PaymentVoucher."Payment For" := CopyStr(PaymentMemo.Background, 1, MaxStrLen(PaymentVoucher."Payment For"))
+        else
+            PaymentVoucher."Payment For" := CopyStr(PaymentMemo."Your Reference", 1, MaxStrLen(PaymentVoucher."Payment For"));
+        if PaymentMemo."Employee No" <> '' then
+            if Employee.Get(PaymentMemo."Employee No") then
+                if Employee.Status = Employee.Status::Active then
+                    PaymentVoucher.Validate("Employee No.", PaymentMemo."Employee No");
+        if PaymentMemo."Currency Code" <> '' then
+            PaymentVoucher.Validate("Currency Code", PaymentMemo."Currency Code");
+
+        if PaymentMemo."Shortcut Dimension 1 Code" <> '' then
+            PaymentVoucher.Validate("Global Dimension 1 Code", PaymentMemo."Shortcut Dimension 1 Code");
+        if PaymentMemo."Shortcut Dimension 2 Code" <> '' then
+            PaymentVoucher.Validate("Global Dimension 2 Code", PaymentMemo."Shortcut Dimension 2 Code");
+        if PaymentMemo."Shortcut Dimension 3 Code" <> '' then begin
+            DimCode := PaymentMemo."Shortcut Dimension 3 Code";
+            PaymentVoucher.ValidateShortcutDimCode(3, DimCode);
+        end;
+        if PaymentMemo."Shortcut Dimension 4 Code" <> '' then begin
+            DimCode := PaymentMemo."Shortcut Dimension 4 Code";
+            PaymentVoucher.ValidateShortcutDimCode(4, DimCode);
+        end;
+        if PaymentMemo."Shortcut Dimension 5 Code" <> '' then
+            PaymentVoucher.Validate("Shortcut Dimension 5 Code", PaymentMemo."Shortcut Dimension 5 Code");
+        PaymentVoucher.Modify(true);
+
+        PortalDocumentMgt.CopyDocuments(PaymentMemo."No.", PaymentVoucher."No.");
+
+        exit(PaymentVoucher."No.");
+    end;
+
     procedure PostPaymentVoucher(var PaymentVoucher: Record "Payment Voucher")
     var
         PaymentVoucherLines: Record "Payment Voucher Lines";
@@ -34,7 +87,6 @@ codeunit 50011 "Payment Voucher Management"
         GetUserJournalBatch(JTemplate, JBatch);
         PrepareJournalBatch(JTemplate, JBatch, PaymentVoucher."No.");
 
-        // Paying bank (credit, net amount)
         BankAccountType := Enum::"Gen. Journal Account Type".FromInteger(PaymentVoucher."Account Type");
         LineNo := 10000;
         CreateJournalLine(JTemplate, JBatch, PaymentVoucher, LineNo, BankAccountType, PaymentVoucher."Paying Bank",
@@ -50,12 +102,10 @@ codeunit 50011 "Payment Voucher Management"
                 else
                     AppliesToDocType := AppliesToDocType::" ";
 
-                // Line account (debit, gross amount)
                 LineNo += 10000;
                 CreateJournalLineFromPVLine(JTemplate, JBatch, PaymentVoucher, PaymentVoucherLines, LineNo, LineAccountType,
                     PaymentVoucherLines."Account No", PaymentVoucherLines.Amount, AppliesToDocType, PaymentVoucherLines."Applies to Doc. No");
 
-                // Deductions (credit)
                 if PaymentVoucherLines."Retention Amount" <> 0 then begin
                     LineNo += 10000;
                     CreateJournalLineFromPVLine(JTemplate, JBatch, PaymentVoucher, PaymentVoucherLines, LineNo, LineAccountType::"G/L Account",
@@ -127,14 +177,12 @@ codeunit 50011 "Payment Voucher Management"
             GenJournalBatch.Insert(true);
         end;
 
-        // Remove leftovers from an earlier failed attempt for this voucher only
         GenJournalLine.SetRange("Journal Template Name", JTemplate);
         GenJournalLine.SetRange("Journal Batch Name", JBatch);
         GenJournalLine.SetRange("Document No.", DocumentNo);
         if not GenJournalLine.IsEmpty() then
             GenJournalLine.DeleteAll(true);
 
-        // Never post somebody else's lines together with the voucher
         GenJournalLine.SetRange("Document No.");
         if not GenJournalLine.IsEmpty() then
             Error(BatchHasOtherLinesErr, JTemplate, JBatch);
@@ -147,12 +195,10 @@ codeunit 50011 "Payment Voucher Management"
         Dim5: Code[20];
         DimSetID: Integer;
     begin
-        // Department (dimension 5): use the line's, else the header's
         Dim5 := PaymentVoucherLines."ShortcutDimCode[5]";
         if Dim5 = '' then
             Dim5 := PaymentVoucher."Shortcut Dimension 5 Code";
 
-        // Fall back to the header dimensions when the line has none
         if (PaymentVoucherLines."Global Dimension 1 Code" = '') and (PaymentVoucherLines."Global Dimension 2 Code" = '') then begin
             Dim1 := CopyStr(PaymentVoucher."Global Dimension 1 Code", 1, MaxStrLen(Dim1));
             Dim2 := CopyStr(PaymentVoucher."Global Dimension 2 Code", 1, MaxStrLen(Dim2));
@@ -258,7 +304,6 @@ codeunit 50011 "Payment Voucher Management"
             Codeunit.Run(Codeunit::"Gen. Jnl.-Post Batch", GenJournalLine);
     end;
 
-    // Let the attachment factbox store attachments against the voucher "No."
     [EventSubscriber(ObjectType::Codeunit, Codeunit::"Document Attachment Mgmt", 'OnAfterTableHasNumberFieldPrimaryKey', '', false, false)]
     local procedure OnAfterTableHasNumberFieldPrimaryKey(TableNo: Integer; var Result: Boolean; var FieldNo: Integer)
     var

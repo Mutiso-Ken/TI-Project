@@ -138,6 +138,11 @@ page 64041 "Payment Voucher Card"
                 {
                     ApplicationArea = All;
                 }
+                field("Payment Memo No."; Rec."Payment Memo No.")
+                {
+                    ApplicationArea = All;
+                    ToolTip = 'Specifies the payment memo this voucher was raised from.';
+                }
                 field("Payment Configuration"; Rec."Payment Configuration")
                 {
                     ApplicationArea = All;
