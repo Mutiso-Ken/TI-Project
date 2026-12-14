@@ -384,6 +384,12 @@ table 64024 "Payment Voucher"
                 ValidateShortcutDimCode(5, "Shortcut Dimension 5 Code");
             end;
         }
+        field(53; "Payment Memo No."; Code[20])
+        {
+            Caption = 'Payment Memo No.';
+            Editable = false;
+            TableRelation = "Purchase Header"."No." where("Document Type" = const(Quote), PM = const(true));
+        }
     }
 
     keys
