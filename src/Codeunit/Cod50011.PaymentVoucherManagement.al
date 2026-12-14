@@ -39,7 +39,7 @@ codeunit 50011 "Payment Voucher Management"
         LineNo := 10000;
         CreateJournalLine(JTemplate, JBatch, PaymentVoucher, LineNo, BankAccountType, PaymentVoucher."Paying Bank",
             -PaymentVoucher."Net Amount", PaymentVoucher."Payment For", AppliesToDocType::" ", '',
-            PaymentVoucher."Global Dimension 1 Code", PaymentVoucher."Global Dimension 2 Code", '', '', '', '',
+            PaymentVoucher."Global Dimension 1 Code", PaymentVoucher."Global Dimension 2 Code", '', '', PaymentVoucher."Shortcut Dimension 5 Code", '',
             PaymentVoucher."Dimension Set ID");
 
         if PaymentVoucherLines.FindSet() then
@@ -144,8 +144,14 @@ codeunit 50011 "Payment Voucher Management"
     var
         Dim1: Code[20];
         Dim2: Code[20];
+        Dim5: Code[20];
         DimSetID: Integer;
     begin
+        // Department (dimension 5): use the line's, else the header's
+        Dim5 := PaymentVoucherLines."ShortcutDimCode[5]";
+        if Dim5 = '' then
+            Dim5 := PaymentVoucher."Shortcut Dimension 5 Code";
+
         // Fall back to the header dimensions when the line has none
         if (PaymentVoucherLines."Global Dimension 1 Code" = '') and (PaymentVoucherLines."Global Dimension 2 Code" = '') then begin
             Dim1 := CopyStr(PaymentVoucher."Global Dimension 1 Code", 1, MaxStrLen(Dim1));
@@ -160,7 +166,7 @@ codeunit 50011 "Payment Voucher Management"
         CreateJournalLine(JTemplate, JBatch, PaymentVoucher, LineNo, AccountType, AccountNo, LineAmount,
             PaymentVoucherLines.Description, AppliesToDocType, AppliesToDocNo,
             Dim1, Dim2, PaymentVoucherLines."Shortcut Dimension 3 Code", PaymentVoucherLines."Shortcut Dimension 4 Code",
-            PaymentVoucherLines."ShortcutDimCode[5]", PaymentVoucherLines."ShortcutDimCode[6]", DimSetID);
+            Dim5, PaymentVoucherLines."ShortcutDimCode[6]", DimSetID);
     end;
 
     local procedure CreateJournalLine(JTemplate: Code[10]; JBatch: Code[10]; PaymentVoucher: Record "Payment Voucher"; LineNo: Integer; AccountType: Enum "Gen. Journal Account Type"; AccountNo: Code[50]; LineAmount: Decimal; LineDescription: Text; AppliesToDocType: Enum "Gen. Journal Document Type"; AppliesToDocNo: Code[50]; Dim1: Code[50]; Dim2: Code[50]; Dim3: Code[20]; Dim4: Code[20]; Dim5: Code[20]; Dim6: Code[20]; DimSetID: Integer)

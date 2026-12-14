@@ -114,6 +114,12 @@ page 64041 "Payment Voucher Card"
                     Editable = HeaderEditable;
                     ShowMandatory = true;
                 }
+                field("Shortcut Dimension 5 Code"; Rec."Shortcut Dimension 5 Code")
+                {
+                    ApplicationArea = All;
+                    Editable = HeaderEditable;
+                    ToolTip = 'Specifies the department (dimension 5) for the payment voucher.';
+                }
                 field("Approval Entries"; Rec."Approval Entries")
                 {
                     ApplicationArea = All;
@@ -195,6 +201,12 @@ page 64041 "Payment Voucher Card"
                 Editable = NotPosted;
                 SubPageLink = "Voucher No." = field("No.");
                 UpdatePropagation = Both;
+            }
+            part(SharePointAttachments; "SharePoint Attachments")
+            {
+                ApplicationArea = All;
+                Caption = 'SharePoint Attachments';
+                SubPageLink = "Document No" = field("No.");
             }
             group(Trail)
             {
@@ -499,6 +511,40 @@ page 64041 "Payment Voucher Card"
                     end;
                 end;
             }
+            action(AttachToSharePoint)
+            {
+                ApplicationArea = All;
+                Caption = 'Attach';
+                Image = Attach;
+                Promoted = true;
+                PromotedCategory = Category5;
+                PromotedIsBig = true;
+                ToolTip = 'Attach a document to this payment voucher. Use Upload to SharePoint to send it.';
+
+                trigger OnAction()
+                begin
+                    Rec.TestField("No.");
+                    SharePointUploadMgt.AttachFile(Rec."No.", SharePointFolderTok);
+                    CurrPage.SharePointAttachments.Page.Update(false);
+                end;
+            }
+            action(UploadToSharePoint)
+            {
+                ApplicationArea = All;
+                Caption = 'Upload to SharePoint';
+                Image = ExportAttachment;
+                Promoted = true;
+                PromotedCategory = Category5;
+                PromotedIsBig = true;
+                ToolTip = 'Upload the attachments of this payment voucher that have not been sent to SharePoint yet.';
+
+                trigger OnAction()
+                begin
+                    Rec.TestField("No.");
+                    SharePointUploadMgt.UploadPendingAttachments(Rec."No.");
+                    CurrPage.SharePointAttachments.Page.Update(false);
+                end;
+            }
         }
     }
 
@@ -540,6 +586,7 @@ page 64041 "Payment Voucher Card"
         CustomApprovals: Codeunit "Custom Approvals Codeunit";
         ApprovalsMgmt: Codeunit "Approvals Mgmt.";
         PaymentVoucherManagement: Codeunit "Payment Voucher Management";
+        SharePointUploadMgt: Codeunit "SharePoint Upload Mgt.";
         PaymentMethod: Record "Payment Method";
         HeaderEditable: Boolean;
         NotPosted: Boolean;
@@ -564,6 +611,7 @@ page 64041 "Payment Voucher Card"
         OnlyPendingErr: Label 'Only documents with Pending Approval status can be re-opened.';
         OverpayTaxErr: Label 'You can not pay more tax/VAT on account %1 than you owe.', Comment = '%1 = G/L account';
         DuplicateChequeErr: Label 'Cheque No. %1 has already been used.', Comment = '%1 = cheque no.';
+        SharePointFolderTok: Label 'ERP Documents/Payment Voucher/', Locked = true;
 
     local procedure SetControlAppearance()
     begin

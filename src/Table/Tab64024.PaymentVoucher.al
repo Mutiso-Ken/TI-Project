@@ -372,6 +372,18 @@ table 64024 "Payment Voucher"
             OptionMembers = SDMC,SDSC;
             OptionCaption = 'Single debit multiple credit,Single Debit Single Credit';
         }
+        field(52; "Shortcut Dimension 5 Code"; Code[20])
+        {
+            CaptionClass = '1,2,5';
+            Caption = 'Department';
+            TableRelation = "Dimension Value".Code where("Global Dimension No." = const(5),
+                                                          Blocked = const(false));
+
+            trigger OnValidate()
+            begin
+                ValidateShortcutDimCode(5, "Shortcut Dimension 5 Code");
+            end;
+        }
     }
 
     keys
