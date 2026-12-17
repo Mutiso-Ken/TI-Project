@@ -5948,6 +5948,76 @@ codeunit 50047 PortalEntry
 
 
 
+    // Emails for the staff self-service portal. Business Central writes the message and picks the recipient,
+    // so the web service cannot be used to send arbitrary mail. testRecipient is only filled while the portal is in test mode.
+    procedure SendPortalLoginCode(employeeNo: Code[20]; code: Text; testRecipient: Text): Boolean
+    var
+        Employee: Record "HR Employees";
+        Recipient: Text;
+        LoginCode: Integer;
+        Body: Text;
+    begin
+        if (StrLen(code) <> 6) or not Evaluate(LoginCode, code) then
+            exit(false);
+        if not Employee.Get(employeeNo) then
+            exit(false);
+        if Employee.Status <> Employee.Status::Active then
+            exit(false);
+
+        Recipient := Employee."E-Mail";
+        if testRecipient <> '' then
+            Recipient := testRecipient;
+        if Recipient = '' then
+            exit(false);
+
+        Body := 'To complete your login to the Self Service portal, use this One-Time Password (OTP):' +
+            '<br><br><span style="font-size:28px;font-weight:bold;letter-spacing:2px;color:#0067B0;">' + code + '</span><br><br>' +
+            'It is valid for 30 minutes and works once. If you did not try to log in, please contact the IT department.';
+
+        exit(SendPortalEmail(PortalHtmlEncode(Employee.FullName()), 'Login OTP - Self Service Portal', Body, Recipient, '', ''));
+    end;
+
+    procedure SendHelpDeskTicketEmail(ticketNo: Code[20]; recipient: Text; attachmentName: Text; attachmentBase64: Text): Boolean
+    var
+        Ticket: Record "HelpDesk Tickets";
+        Body: Text;
+    begin
+        if recipient = '' then
+            exit(false);
+        Ticket.SetRange("Document No", ticketNo);
+        if not Ticket.FindFirst() then
+            exit(false);
+
+        Body := 'A new helpdesk ticket has been submitted and requires your attention.<br><br>' +
+            '<b>Ticket Number:</b> ' + PortalHtmlEncode(Ticket."Document No") + '<br>' +
+            '<b>Submitted By:</b> ' + PortalHtmlEncode(Ticket."Employee Name") + ' - ' + PortalHtmlEncode(Ticket."Employee ID") + '<br>' +
+            '<b>Issue Type:</b> ' + PortalHtmlEncode(Ticket.Title) + '<br>' +
+            '<b>Submitted:</b> ' + Format(Ticket."Placed On") + '<br><br>' +
+            '<b>Issue Description:</b><br>' + PortalHtmlEncode(Ticket.Description);
+
+        exit(SendPortalEmail('IT Team', 'New HelpDesk Ticket - ' + Ticket."Document No", Body, recipient, attachmentName, attachmentBase64));
+    end;
+
+    local procedure SendPortalEmail(RecipientName: Text; Subject: Text; Body: Text; Recipient: Text; AttachmentName: Text; AttachmentBase64: Text): Boolean
+    var
+        Notifications: Codeunit Notifications;
+        Result: JsonObject;
+        SentToken: JsonToken;
+    begin
+        if not Result.ReadFrom(Notifications.fnSendemail(RecipientName, Subject, Body, Recipient, '', '',
+            AttachmentBase64 <> '', AttachmentName, 'application/octet-stream', AttachmentBase64, Enum::"Email Scenario"::Default))
+        then
+            exit(false);
+        if not Result.Get('sent', SentToken) then
+            exit(false);
+        exit(SentToken.AsValue().AsBoolean());
+    end;
+
+    local procedure PortalHtmlEncode(Value: Text): Text
+    begin
+        exit(Value.Replace('&', '&amp;').Replace('<', '&lt;').Replace('>', '&gt;').Replace('"', '&quot;'));
+    end;
+
     //Helper Functions
     local procedure AddResponseHead(OutputJson: JsonObject; status: Boolean): JsonObject
     begin
