@@ -1413,6 +1413,12 @@ Page 50390 "Admin Role Center"
                     Caption = 'Imprest Request';
                     RunObject = Page "Imprest Request";
                 }
+                action("Approved Imprest Request")
+                {
+                    ApplicationArea = Basic, Suite;
+                    Caption = 'Approved Imprest Requests';
+                    RunObject = Page ApprovedImprests;
+                }
                 action("Posted Imprests")
                 {
                     ApplicationArea = Basic, Suite;
@@ -1460,6 +1466,42 @@ Page 50390 "Admin Role Center"
                     ApplicationArea = Basic, Suite;
                     Caption = 'Completed Payment Memos';
                     RunObject = Page "Completed Payment Memos";
+                }
+            }
+            group(PaymentVouchersGroup)
+            {
+                Caption = 'Payments';
+                Image = Journals;
+                ToolTip = 'Create, approve and post payment vouchers.';
+                action(PaymentVouchersNew)
+                {
+                    ApplicationArea = Basic, Suite;
+                    Caption = 'Payment Vouchers';
+                    RunObject = Page "Payment Vouchers";
+                }
+                action(PaymentVouchersPending)
+                {
+                    ApplicationArea = Basic, Suite;
+                    Caption = 'Payment Vouchers Pending Approval';
+                    RunObject = Page "Payment Voucher Pending App";
+                }
+                action(PaymentVouchersApproved)
+                {
+                    ApplicationArea = Basic, Suite;
+                    Caption = 'Approved Payment Vouchers';
+                    RunObject = Page "Approved Payment Voucher";
+                }
+                action(PaymentVouchersRejected)
+                {
+                    ApplicationArea = Basic, Suite;
+                    Caption = 'Rejected Payment Vouchers';
+                    RunObject = Page "Rejected Payment Voucher";
+                }
+                action(PaymentVouchersPosted)
+                {
+                    ApplicationArea = Basic, Suite;
+                    Caption = 'Posted Payment Vouchers';
+                    RunObject = Page "Posted Payment Voucher";
                 }
             }
             group("Timesheets")

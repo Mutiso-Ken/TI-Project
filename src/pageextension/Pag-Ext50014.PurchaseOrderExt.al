@@ -34,6 +34,10 @@ pageextension 50014 "Purchase Order Ext" extends "Purchase Order"
         {
             Visible = false;
         }
+        modify(Release)
+        {
+            Visible = false;
+        }
         addbefore(SendApprovalRequest)
         {
             action("View Requisition")
@@ -141,14 +145,14 @@ pageextension 50014 "Purchase Order Ext" extends "Purchase Order"
                             CASE ProcurementRequest."Procurement Method" OF
                                 ProcurementRequest."Procurement Method"::"Direct Procurement":
                                     BEGIN
-                                        REPORT.RUNMODAL(REPORT::"RCK Direct Procurement", TRUE, FALSE, ProcurementRequest);
+                                        REPORT.RUNMODAL(REPORT::"TI Direct Procurement", TRUE, FALSE, ProcurementRequest);
                                     END;
                                 ProcurementRequest."Procurement Method"::RFQ:
                                     BEGIN
                                         QuotationBidders.RESET;
                                         QuotationBidders.SETRANGE("Reference No", ProcurementRequest."No.");
                                         IF QuotationBidders.FINDFIRST THEN BEGIN
-                                            REPORT.RUNMODAL(REPORT::"RCK Request for Quotation", TRUE, FALSE, QuotationBidders);
+                                            REPORT.RUNMODAL(REPORT::"TI Request for Quotation", TRUE, FALSE, QuotationBidders);
                                         END;
                                     END;
                                 ProcurementRequest."Procurement Method"::RFP, ProcurementRequest."Procurement Method"::Tender:
@@ -172,23 +176,23 @@ pageextension 50014 "Purchase Order Ext" extends "Purchase Order"
                 PromotedIsBig = true;
                 Caption = 'Approvals';
                 Image = Approvals;
-                ToolTip = 'View a list of the records that are waiting to be approved. For example, you can see who requested the record to be approved, when it was sent, and when it is due to be approved.';
+                ToolTip = 'View the approval entries of the latest approval request for this order. Entries from earlier requests that were rejected or canceled and then resent are hidden.';
                 ApplicationArea = All;
 
                 trigger OnAction()
                 var
-
                     AppEntry: Record "Approval Entry";
-                    AppEntryPage: page "Approval Entries";
-                    ApprovalsMgmt: Codeunit "Approvals Mgmt.";
                 begin
-                    AppEntry.reset;
-                    AppEntry.setrange("Document No.", Rec."No.");
-                    if AppEntry.find('-') then begin
-                        AppEntryPage.SetTableView(AppEntry);
-                        AppEntryPage.Run();
-                    end;
+                    AppEntry.Reset();
+                    AppEntry.SetCurrentKey("Entry No.");
+                    AppEntry.SetRange("Table ID", Database::"Purchase Header");
+                    AppEntry.SetRange("Record ID to Approve", Rec.RecordId);
+                    if not AppEntry.FindLast() then
+                        Error('There are no approval entries for order %1. Send it for approval first.', Rec."No.");
 
+                    // Only the latest request: every "Send Approval Request" gets its own Workflow Step Instance ID.
+                    AppEntry.SetRange("Workflow Step Instance ID", AppEntry."Workflow Step Instance ID");
+                    Page.Run(Page::"Document Approval Entries", AppEntry);
                 end;
             }
         }
@@ -201,6 +205,52 @@ pageextension 50014 "Purchase Order Ext" extends "Purchase Order"
                 UserSetup.Get(UserId);
                 if UserSetup."Procurement Officer" = false then error('You have not been granted the rights to perform this function');
             end;
+        }
+        addafter(Reopen)
+        {
+            // The standard Reopen refuses a Pending Approval order. This one cancels the pending
+            // approval request first (through the workflow, so its open entries are canceled and the
+            // workflow instance is closed), then reopens the order so it can be edited and resent.
+            action(ReopenDocument)
+            {
+                ApplicationArea = All;
+                Caption = 'Reopen Document';
+                Image = ReOpen;
+                Promoted = true;
+                PromotedCategory = Process;
+                PromotedIsBig = true;
+                ToolTip = 'Reopen the order so it can be edited and sent for approval again. Any pending or leftover approval request is canceled first, so Send Approval Request becomes available.';
+                // Also enabled on an Open order that still has an Open approval entry: that leftover entry
+                // is what keeps the standard Send Approval Request greyed out.
+                Enabled = (Rec.Status <> Rec.Status::Open) or HasOpenApprovals;
+
+                trigger OnAction()
+                var
+                    UserSetup: Record "User Setup";
+                    ApprovalsMgmt: Codeunit "Approvals Mgmt.";
+                    ReleasePurchDoc: Codeunit "Release Purchase Document";
+                begin
+                    if not UserSetup.Get(UserId) or not UserSetup."Procurement Officer" then
+                        Error('You have not been granted the rights to perform this function');
+                    if (Rec.Status = Rec.Status::Open) and not ApprovalsMgmt.HasOpenApprovalEntries(Rec.RecordId) then
+                        exit;
+                    if not Confirm('Reopen order %1? Any pending or leftover approval request will be canceled.', false, Rec."No.") then
+                        exit;
+
+                    if Rec.Status = Rec.Status::"Pending Approval" then begin
+                        ApprovalsMgmt.OnCancelPurchaseApprovalRequest(Rec);
+                        Rec.Find();
+                    end;
+
+                    CancelLeftoverApprovalEntries();
+                    Rec.Find();
+
+                    if Rec.Status <> Rec.Status::Open then
+                        ReleasePurchDoc.Reopen(Rec);
+
+                    CurrPage.Update(false);
+                end;
+            }
         }
         modify(SendApprovalRequest)
         {
@@ -234,19 +284,10 @@ pageextension 50014 "Purchase Order Ext" extends "Purchase Order"
                 ApplicationArea = All;
                 trigger OnAction()
                 var
-                    AppEntry: Record "Approval Entry";
+                    CustomEvents: Codeunit CustomEvents;
                 begin
-                    AppEntry.Reset();
-                    AppEntry.SetRange("Document No.", Rec."No.");
-                    AppEntry.SetRange("Table ID", 38);
-                    if not AppEntry.FindSet() then
-                        Error('There are no approval entries for this document. Send it for approval first.');
-
-                    // Not "no Open entries" - that also lets a Rejected/Canceled entry through.
-                    // Every entry must actually be Approved before this can release (and so post).
-                    AppEntry.SetFilter(Status, '<>%1', AppEntry.Status::Approved);
-                    if not AppEntry.IsEmpty() then
-                        Error('This document cannot be released: not every approval entry is Approved (some are still open, rejected, or canceled).');
+                    // Every entry of the current approval request must be Approved before this can release (and so post).
+                    CustomEvents.CheckPurchDocFullyApproved(Rec);
 
                     Rec.Status := Rec.Status::Released;
                     Rec.Modify();
@@ -255,12 +296,68 @@ pageextension 50014 "Purchase Order Ext" extends "Purchase Order"
         }
     }
 
+    trigger OnAfterGetCurrRecord()
+    var
+        ApprovalsMgmt: Codeunit "Approvals Mgmt.";
+    begin
+        HasOpenApprovals := ApprovalsMgmt.HasOpenApprovalEntries(Rec.RecordId);
+    end;
+
+    // Cancels (never deletes) every Created/Open approval entry still attached to this order.
+    // Entries tied to a live workflow instance are canceled through Approvals Mgmt. and the instance is
+    // archived, so it can't react to later approve/cancel events. Copied or orphaned entries are
+    // canceled directly.
+    local procedure CancelLeftoverApprovalEntries()
+    var
+        AppEntry: Record "Approval Entry";
+        AppEntryToUpdate: Record "Approval Entry";
+        WorkflowStepInstance: Record "Workflow Step Instance";
+        ApprovalsMgmt: Codeunit "Approvals Mgmt.";
+        WorkflowManagement: Codeunit "Workflow Management";
+        RecRef: RecordRef;
+        InstanceIds: List of [Guid];
+        InstanceId: Guid;
+    begin
+        RecRef.GetTable(Rec);
+
+        AppEntry.SetRange("Table ID", Database::"Purchase Header");
+        AppEntry.SetRange("Record ID to Approve", Rec.RecordId);
+        AppEntry.SetFilter(Status, '%1|%2', AppEntry.Status::Created, AppEntry.Status::Open);
+
+        // Collect the workflow instances first: canceling changes the Status this loop filters on.
+        if AppEntry.FindSet() then
+            repeat
+                if (not IsNullGuid(AppEntry."Workflow Step Instance ID")) and
+                   (not InstanceIds.Contains(AppEntry."Workflow Step Instance ID"))
+                then
+                    InstanceIds.Add(AppEntry."Workflow Step Instance ID");
+            until AppEntry.Next() = 0;
+
+        foreach InstanceId in InstanceIds do begin
+            WorkflowStepInstance.Reset();
+            WorkflowStepInstance.SetRange(ID, InstanceId);
+            if WorkflowStepInstance.FindFirst() then begin
+                ApprovalsMgmt.CancelApprovalRequestsForRecord(RecRef, WorkflowStepInstance);
+                WorkflowManagement.ArchiveWorkflowInstance(WorkflowStepInstance);
+            end;
+        end;
+
+        // Whatever is still Created/Open had no live workflow instance (copied or orphaned entries).
+        if AppEntry.FindSet() then
+            repeat
+                AppEntryToUpdate := AppEntry;
+                AppEntryToUpdate.Validate(Status, AppEntryToUpdate.Status::Canceled);
+                AppEntryToUpdate.Modify(true);
+            until AppEntry.Next() = 0;
+    end;
+
     var
         PurchaseLine: Record "Purchase Line";
 
         ProcurementRequest: Record "Procurement Request";
         PurchaseHeader: Record "Purchase Header";
         QuotationBidders: Record "Quotation Bidders";
+        HasOpenApprovals: Boolean;
 
 }
 
