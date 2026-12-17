@@ -602,11 +602,17 @@ Codeunit 80008 "Custom Approvals Codeunit"
         Hrleave: Record "HR Leave Application";
         ProcurementRequest: Record "Procurement Request";
         PaymentVoucher: Record "Payment Voucher";
+        Timesheet: Record TimesheetLines;
 
 
     begin
 
         case RecRef.Number of
+            DATABASE::TimesheetLines:
+                begin
+                    RecRef.SetTable(Timesheet);
+                    ApprovalEntryArgument."Document No." := Timesheet.Timesheetcode;
+                end;
             DATABASE::"HR Leave Application":
                 begin
                     RecRef.SetTable(Hrleave);

@@ -27,6 +27,7 @@ codeunit 50047 PortalEntry
         lJsonArray: JsonArray;
         lJObject: JsonObject;
         AppraisalHeader: Record "Appraisal Header";
+        SentForApprovalErr: Label 'This request has been sent for approval and can no longer be changed.';
         AppraisalLinesSectionA: record "Appraisal Lines Section A";
         AppraisalLinesSectionB: record "Appraisal Lines Section B";
         AppraisalLinesSectionC: record "Appraisal Lines Section C";
@@ -936,6 +937,9 @@ codeunit 50047 PortalEntry
             // An approved appraisal is final. Report the failure instead of silently dropping the user's input.
             if AppraisalHeader.Status = AppraisalHeader.Status::Approved then
                 exit(Format(AddResponseHead(outputjson, false)));
+            // The appraisee cannot change anything once it has been sent; reviewers still can
+            if (updatingUser = AppraisalHeader."Employee No") and (AppraisalHeader.Status <> AppraisalHeader.Status::Open) then
+                Error(SentForApprovalErr);
             AppraisalHeader.Validate("Employee No");
             if updatingUser = AppraisalHeader."Appraisal Supervisor2" then begin
                 if RequestJson.Get('generalAppraiserComments', jsontoken) and not jsontoken.AsValue().IsNull then
@@ -1627,6 +1631,7 @@ codeunit 50047 PortalEntry
         if (SubmissionType = 'imprest_request_line_submission') then begin
             RequestJson.Get('imprest_request_line', JsonToken);
             ElementInformation := JsonToken.AsObject();
+            AssertPayloadEditable(ElementInformation, 'imprest_number');
             exit(SaveImprestRequestLine(ElementInformation));
         end;
 
@@ -1645,17 +1650,20 @@ codeunit 50047 PortalEntry
         if (SubmissionType = 'mission_proposal_amendment') then begin
             RequestJson.Get('mission_proposal', JsonToken);
             ElementInformation := JsonToken.AsObject();
+            AssertPayloadEditable(ElementInformation, 'proposal_number');
             exit(AmendMissionProposal(ElementInformation));
         end;
 
         if (SubmissionType = 'mission_proposal_lines_amendment') then begin
             RequestJson.Get('mission_proposal', JsonToken);
             ElementInformation := JsonToken.AsObject();
+            AssertPayloadEditable(ElementInformation, 'proposal_number');
             exit(UpdateMissionProposalLines(ElementInformation));
         end;
         if (SubmissionType = 'timesheet_lines_amendment') then begin
             RequestJson.Get('timesheet', JsonToken);
             ElementInformation := JsonToken.AsObject();
+            AssertPayloadEditable(ElementInformation, 'document_no');
             exit(AmendTimeSheetLines(ElementInformation));
         end;
         //Purchase Request
@@ -1667,6 +1675,7 @@ codeunit 50047 PortalEntry
         if (SubmissionType = 'purchase_request_line_submission') then begin
             RequestJson.Get('purchase_request_line', JsonToken);
             ElementInformation := JsonToken.AsObject();
+            AssertPayloadEditable(ElementInformation, 'number');
             exit(SavePurchaseRequestLine(ElementInformation));
         end;
         //Payment Memo
@@ -1747,6 +1756,7 @@ codeunit 50047 PortalEntry
         if (ModificationType = 'leave_modification') then begin
             RequestJson.Get('leave_application', JsonToken);
             ElementInformation := JsonToken.AsObject();
+            AssertPayloadEditable(ElementInformation, 'application_number');
             exit(AmendLeaveApplication(ElementInformation));
         end;
 
@@ -1754,6 +1764,7 @@ codeunit 50047 PortalEntry
         if (ModificationType = 'imprest_request_modification') then begin
             RequestJson.Get('imprest_application', JsonToken);
             ElementInformation := JsonToken.AsObject();
+            AssertPayloadEditable(ElementInformation, 'request_number');
             exit(AmendImprestRequest(ElementInformation));
         end;
 
@@ -1761,6 +1772,7 @@ codeunit 50047 PortalEntry
         if (ModificationType = 'purchase_request_modification') then begin
             RequestJson.Get('purchase_request_application', JsonToken);
             ElementInformation := JsonToken.AsObject();
+            AssertPayloadEditable(ElementInformation, 'number');
             exit(AmendPurchaseRequest(ElementInformation));
         end;
 
@@ -1768,6 +1780,7 @@ codeunit 50047 PortalEntry
         if (ModificationType = 'payment_memo_modification') then begin
             RequestJson.Get('payment_memo_application', JsonToken);
             ElementInformation := JsonToken.AsObject();
+            AssertPayloadEditable(ElementInformation, 'number');
             exit(AmendPaymentMemo(ElementInformation));
         end;
 
@@ -1775,6 +1788,7 @@ codeunit 50047 PortalEntry
         if (ModificationType = 'timesheet_modification') then begin
             RequestJson.Get('timesheet', JsonToken);
             ElementInformation := JsonToken.AsObject();
+            AssertPayloadEditable(ElementInformation, 'document_no');
             exit(AmendTimeSheet(ElementInformation));
         end;
 
@@ -1796,6 +1810,7 @@ codeunit 50047 PortalEntry
         if (ModificationType = 'training_request') then begin
             RequestJson.Get('training_request', JsonToken);
             ElementInformation := JsonToken.AsObject();
+            AssertPayloadEditable(ElementInformation, 'application_code');
             exit(UpdateTrainingRequest(ElementInformation));
         end;
     end;
@@ -1930,10 +1945,15 @@ codeunit 50047 PortalEntry
         end;
 
         if (ApprovalType = '6') then begin//Time Sheet
-            PurchasesHeaderTable.Reset();
-            PurchasesHeaderTable.SetRange("No.", ElementNumber);
-            if PurchasesHeaderTable.Find('-') then begin
-                ApprovalsMgmt.OnSendPurchaseDocForApproval(PurchasesHeaderTable);
+            TimesheetTable.Reset();
+            TimesheetTable.SetRange(Timesheetcode, ElementNumber);
+            if TimesheetTable.FindFirst() then begin
+                TimesheetTable.TestField(Status, TimesheetTable.Status::Open);
+
+                varrvariant := TimesheetTable;
+
+                if CustomApprovalsCodeunit.CheckApprovalsWorkflowEnabled(varrvariant) then
+                    CustomApprovalsCodeunit.OnSendDocForApproval(varrvariant);
                 exit(Format(AddResponseHead(OutputJson, true)));
             end;
         end;
@@ -1948,6 +1968,8 @@ codeunit 50047 PortalEntry
 
     local procedure SendAppraisalApproval(ElementNumber: Code[20]): Boolean
     begin
+        // Sending again would clear the approvals already given
+        AssertEditable(ElementNumber);
         AppraisalHeader.Reset();
         if AppraisalHeader.Get(ElementNumber) then begin
             AppraisalApprovalsTracking.Reset();
@@ -5381,6 +5403,14 @@ codeunit 50047 PortalEntry
         RequestJson.Get('line_type', JsonToken);
         OptionType := JsonToken.AsValue().AsText();
 
+        // Lines and their documents are frozen once sent for approval
+        if OptionType in ['1', '2', '3'] then begin
+            // Without the document number a line number would match lines on other documents
+            if PayloadText(RequestJson, 'element_number') = '' then
+                Error('The document number is missing.');
+            AssertPayloadEditable(RequestJson, 'element_number');
+        end;
+
         if OptionType = '1' then begin//Mission Proposal Line //Purchase Request Line //Imprest Request Line
             PurchasesLineTable.Reset();
             if RequestJson.Get('line_no', JsonToken) and not JsonToken.AsValue().IsNull then begin
@@ -5441,6 +5471,7 @@ codeunit 50047 PortalEntry
         DocumentsTable: Record "Portal Documents";
         outputjson: JsonObject;
     begin
+        AssertEditable(ElementNumber);
         DocumentsTable.Init();
         DocumentsTable."Original File Name" := OriginalFileName;
         DocumentsTable."File Extension" := FileExtension;
@@ -5528,6 +5559,7 @@ codeunit 50047 PortalEntry
         DocumentsTable.Reset();
         DocumentsTable.SetRange("Line No", DocumentNo);
         if DocumentsTable.Find('-') then begin
+            AssertEditable(DocumentsTable."Document Number");
             if DocumentsTable.Delete() then
                 exit(Format(AddResponseHead(outputjson, true)));
         end;
@@ -5962,10 +5994,10 @@ codeunit 50047 PortalEntry
     var
         Employee: Record "HR Employees";
         Recipient: Text;
-        LoginCode: Integer;
         Body: Text;
     begin
-        if (StrLen(code) <> 6) or not Evaluate(LoginCode, code) then
+        // Six digits or capital letters; anything else could inject text into the email
+        if (StrLen(code) <> 6) or (DelChr(code, '=', 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789') <> '') then
             exit(false);
         if not Employee.Get(employeeNo) then
             exit(false);
@@ -6024,6 +6056,65 @@ codeunit 50047 PortalEntry
     local procedure PortalHtmlEncode(Value: Text): Text
     begin
         exit(Value.Replace('&', '&amp;').Replace('<', '&lt;').Replace('>', '&gt;').Replace('"', '&quot;'));
+    end;
+
+    local procedure PayloadText(Payload: JsonObject; KeyName: Text): Text
+    var
+        Token: JsonToken;
+    begin
+        if Payload.Get(KeyName, Token) then
+            if not Token.AsValue().IsNull() then
+                exit(Token.AsValue().AsText());
+        exit('');
+    end;
+
+    local procedure AssertPayloadEditable(Payload: JsonObject; KeyName: Text)
+    begin
+        AssertEditable(PayloadText(Payload, KeyName));
+    end;
+
+    // Stops any change to a request, its lines or its documents once it has left the draft status
+    local procedure AssertEditable(DocumentNo: Text)
+    var
+        PurchaseHeader: Record "Purchase Header";
+        Leave: Record "HR Leave Application";
+        Timesheet: Record TimesheetLines;
+        Training: Record "Training Requests";
+        Appraisal: Record "Appraisal Header";
+    begin
+        if DocumentNo = '' then
+            exit;
+
+        if StrLen(DocumentNo) <= MaxStrLen(PurchaseHeader."No.") then begin
+            PurchaseHeader.SetRange("No.", DocumentNo);
+            if PurchaseHeader.FindFirst() then
+                if PurchaseHeader.Status <> PurchaseHeader.Status::Open then
+                    Error(SentForApprovalErr);
+        end;
+        if StrLen(DocumentNo) <= MaxStrLen(Leave."Application Code") then begin
+            Leave.SetRange("Application Code", DocumentNo);
+            if Leave.FindFirst() then
+                if Leave.Status <> Leave.Status::New then
+                    Error(SentForApprovalErr);
+        end;
+        if StrLen(DocumentNo) <= MaxStrLen(Timesheet.Timesheetcode) then begin
+            Timesheet.SetRange(Timesheetcode, DocumentNo);
+            if Timesheet.FindFirst() then
+                if Timesheet.Status <> Timesheet.Status::Open then
+                    Error(SentForApprovalErr);
+        end;
+        if StrLen(DocumentNo) <= MaxStrLen(Training."Application Code") then begin
+            Training.SetRange("Application Code", DocumentNo);
+            if Training.FindFirst() then
+                if Training.Status <> Training.Status::New then
+                    Error(SentForApprovalErr);
+        end;
+        if StrLen(DocumentNo) <= MaxStrLen(Appraisal."Appraisal Code") then begin
+            Appraisal.SetRange("Appraisal Code", DocumentNo);
+            if Appraisal.FindFirst() then
+                if Appraisal.Status <> Appraisal.Status::Open then
+                    Error(SentForApprovalErr);
+        end;
     end;
 
     //Helper Functions
