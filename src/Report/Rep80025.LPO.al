@@ -352,9 +352,9 @@ Report 80025 LPO
         FooterPrinted: Boolean;
         VendorInfo: Record Vendor;
         CompanyInfo: Record "Company Information";
-        VendorAddr: Text[30];
+        VendorAddr: Text[100];
         VendorCity: Text[30];
-        VendorPostCod: Code[10];
+        VendorPostCod: Code[50];
         VendorTel: Text;
         BankAccount: Code[10];
         PurchLine: Record "Purchase Line";
