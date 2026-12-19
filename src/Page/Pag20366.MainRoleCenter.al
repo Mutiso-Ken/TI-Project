@@ -924,8 +924,15 @@ Page 50366 "Main Role Center"
                 action("Imprest Surrender")
                 {
                     ApplicationArea = Basic, Suite;
-                    Caption = 'Imprest Surrender';
+                    Caption = 'Imprest Surrender(Open&Pending Approval)';
                     RunObject = Page "Imprest Surrender";
+                }
+
+                action("Approved Imprest Surrender")
+                {
+                    ApplicationArea = Basic, Suite;
+                    Caption = 'Approved Imprest Surrender';
+                    RunObject = Page "Approved Imprest Surrender";
                 }
                 action("Posted Surrender")
                 {

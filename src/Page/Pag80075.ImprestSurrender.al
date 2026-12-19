@@ -8,8 +8,9 @@ Page 80075 "Imprest Surrender"
     PageType = List;
     SourceTable = "Purchase Header";
     SourceTableView = where("Document Type" = const(Quote),
-                            Completed = filter(false),
-                            SR = filter(true));
+                        Completed = const(false),
+                        Status = filter(Open | "Pending Approval"),
+                        SR = const(true));
     UsageCategory = Lists;
 
     layout
