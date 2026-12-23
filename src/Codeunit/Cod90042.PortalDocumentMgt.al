@@ -5,8 +5,8 @@ codeunit 90042 "Portal Document Mgt."
     // "Portal Documents" record links it to the document number, so the portal sees it too.
 
     var
-        PortalFolderTok: Label 'C:\inetpub\wwwroot\PortalDocuments', Locked = true;
-        PortalUrlTok: Label 'https://self-service.tikenya.org\PortalDocuments', Locked = true;
+        PortalFolderTok: Label 'C:\inetpub\wwwroot\StaffPortal\Portal\PortalDocuments\PVDocuments', Locked = true;
+        PortalUrlTok: Label 'https://self-service.tikenya.org\PortalDocuments\PVDocuments', Locked = true;
         SelectFileLbl: Label 'Select a file to attach';
         AttachedMsg: Label 'File %1 has been attached.', Comment = '%1 = file name';
         CanceledMsg: Label 'File attachment was canceled.';
@@ -36,7 +36,7 @@ codeunit 90042 "Portal Document Mgt."
         if not FileManagement.ServerDirectoryExists(PortalFolderTok) then
             Error(PortalFolderMissingErr, PortalFolderTok);
 
-        // Each document gets its own folder: PortalDocuments\<Document No>\
+        // Each document gets its own folder: PVDocuments\<Document No>\
         DocumentFolder := GetDocumentFolder(DocumentNo);
         if not FileManagement.ServerDirectoryExists(DocumentFolder) then
             FileManagement.ServerCreateDirectory(DocumentFolder);
