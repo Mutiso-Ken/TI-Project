@@ -457,6 +457,7 @@ Page 80072 "Imprest Request Card"
                             exit;
                         PVNo := PaymentVoucherManagement.CreatePVFromImprest(Rec);
                         Commit();
+                        CurrPage.Update(false);
                         PaymentVoucher.Get(PVNo);
                         if PaymentVoucher."Paying Bank" = '' then
                             Message(PVRaisedNoBankMsg, PVNo, Rec."No.")

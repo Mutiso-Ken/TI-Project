@@ -99,13 +99,17 @@ codeunit 50011 "Payment Voucher Management"
         Imprest.TestField(IM, true);
         if Imprest.Status <> Imprest.Status::Released then
             Error(ImprestNotApprovedErr, Imprest."No.");
-        if Imprest.Completed then
-            Error(ImprestAlreadyPostedErr, Imprest."No.");
 
         ExistingPV.SetRange("Imprest No.", Imprest."No.");
         ExistingPV.SetFilter(Status, '<>%1', ExistingPV.Status::Rejected);
         if ExistingPV.FindFirst() then
             Error(ImprestAlreadyRaisedErr, Imprest."No.", ExistingPV."No.");
+
+        // Raising a voucher posts the imprest, so a posted imprest can only be raised again
+        // when its earlier voucher was rejected
+        ExistingPV.SetRange(Status, ExistingPV.Status::Rejected);
+        if Imprest.Completed and ExistingPV.IsEmpty() then
+            Error(ImprestAlreadyPostedErr, Imprest."No.");
 
         Imprest.TestField("Account No");
         Customer.Get(Imprest."Account No");
@@ -152,8 +156,21 @@ codeunit 50011 "Payment Voucher Management"
 
         PortalDocumentMgt.CopyDocuments(Imprest."No.", PaymentVoucher."No.");
         CopyImprestAttachments(Imprest, PaymentVoucher."No.");
+        MarkImprestAsPosted(Imprest);
 
         exit(PaymentVoucher."No.");
+    end;
+
+    // Completed moves the imprest from the Approved to the Posted Imprests list
+    local procedure MarkImprestAsPosted(Imprest: Record "Purchase Header")
+    begin
+        Imprest.Get(Imprest."Document Type", Imprest."No.");
+        Imprest.Posted := true;
+        Imprest."Posted By" := CopyStr(UserId(), 1, MaxStrLen(Imprest."Posted By"));
+        Imprest."Posted On" := Today;
+        Imprest."Time Posted" := Time;
+        Imprest.Completed := true;
+        Imprest.Modify();
     end;
 
     local procedure CreatePVLinesFromImprest(PaymentVoucher: Record "Payment Voucher"; Imprest: Record "Purchase Header"; CustomerNo: Code[20])
@@ -259,7 +276,8 @@ codeunit 50011 "Payment Voucher Management"
     end;
 
     /// <summary>
-    /// Marks the imprest behind a posted voucher, and its mission proposal, as completed.
+    /// Completes the mission proposal behind a posted voucher's imprest. The imprest itself is posted
+    /// when the voucher is raised; it is only marked here for vouchers raised before that was the case.
     /// </summary>
     procedure CompleteImprest(PaymentVoucher: Record "Payment Voucher")
     var
@@ -271,11 +289,8 @@ codeunit 50011 "Payment Voucher Management"
         if not Imprest.Get(Imprest."Document Type"::Quote, PaymentVoucher."Imprest No.") then
             exit;
 
-        Imprest.Completed := true;
-        Imprest.Posted := true;
-        Imprest."Posted By" := PaymentVoucher."Posted By";
-        Imprest."Posted On" := PaymentVoucher."Posted On";
-        Imprest.Modify();
+        if not Imprest.Completed then
+            MarkImprestAsPosted(Imprest);
 
         if Imprest."Mission Proposal No" = '' then
             exit;
