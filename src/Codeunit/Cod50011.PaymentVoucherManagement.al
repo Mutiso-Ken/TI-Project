@@ -7,6 +7,10 @@ codeunit 50011 "Payment Voucher Management"
         CreditAccountMissingErr: Label 'Set up the Payables Credit Account in VAT Posting Setup %1 / %2 before posting payment voucher %3.', Comment = '%1 = VAT Bus. group, %2 = VAT Prod. group, %3 = voucher no.';
         MemoAlreadyRaisedErr: Label 'Payment memo %1 has already been raised to payment voucher %2.', Comment = '%1 = memo no., %2 = voucher no.';
         MemoNotApprovedErr: Label 'Payment memo %1 must be approved (Released) before a payment voucher can be raised.', Comment = '%1 = memo no.';
+        ImprestAlreadyRaisedErr: Label 'Imprest %1 has already been raised to payment voucher %2.', Comment = '%1 = imprest no., %2 = voucher no.';
+        ImprestNotApprovedErr: Label 'Imprest %1 must be approved (Released) before a payment voucher can be raised.', Comment = '%1 = imprest no.';
+        ImprestAlreadyPostedErr: Label 'Imprest %1 has already been posted.', Comment = '%1 = imprest no.';
+        ImprestNoAmountErr: Label 'Imprest %1 has no lines with an amount.', Comment = '%1 = imprest no.';
 
     procedure CreatePVFromPaymentMemo(PaymentMemo: Record "Purchase Header"): Code[30]
     var
@@ -61,8 +65,226 @@ codeunit 50011 "Payment Voucher Management"
         PaymentVoucher.Modify(true);
 
         PortalDocumentMgt.CopyDocuments(PaymentMemo."No.", PaymentVoucher."No.");
+        MarkPaymentMemoAsPosted(PaymentMemo);
 
         exit(PaymentVoucher."No.");
+    end;
+
+    // Completed moves the memo from the Approved to the Completed Payment Memos list
+    local procedure MarkPaymentMemoAsPosted(PaymentMemo: Record "Purchase Header")
+    begin
+        PaymentMemo.Get(PaymentMemo."Document Type", PaymentMemo."No.");
+        PaymentMemo.Posted := true;
+        PaymentMemo."Posted By" := CopyStr(UserId(), 1, MaxStrLen(PaymentMemo."Posted By"));
+        PaymentMemo."Posted On" := Today;
+        PaymentMemo."Time Posted" := Time;
+        PaymentMemo.Completed := true;
+        PaymentMemo.Modify();
+    end;
+
+    /// <summary>
+    /// Creates a payment voucher from an approved imprest request. Each imprest line becomes a
+    /// voucher line on the staff member's imprest (customer) account, and the attachments are copied.
+    /// </summary>
+    procedure CreatePVFromImprest(Imprest: Record "Purchase Header"): Code[30]
+    var
+        PaymentVoucher: Record "Payment Voucher";
+        ExistingPV: Record "Payment Voucher";
+        Customer: Record Customer;
+        Employee: Record Employee;
+        PortalDocumentMgt: Codeunit "Portal Document Mgt.";
+        CurrencyCode: Code[10];
+        DimCode: Code[50];
+    begin
+        Imprest.TestField(IM, true);
+        if Imprest.Status <> Imprest.Status::Released then
+            Error(ImprestNotApprovedErr, Imprest."No.");
+        if Imprest.Completed then
+            Error(ImprestAlreadyPostedErr, Imprest."No.");
+
+        ExistingPV.SetRange("Imprest No.", Imprest."No.");
+        ExistingPV.SetFilter(Status, '<>%1', ExistingPV.Status::Rejected);
+        if ExistingPV.FindFirst() then
+            Error(ImprestAlreadyRaisedErr, Imprest."No.", ExistingPV."No.");
+
+        Imprest.TestField("Account No");
+        Customer.Get(Imprest."Account No");
+
+        PaymentVoucher.Init();
+        PaymentVoucher."Payment Type" := PaymentVoucher."Payment Type"::"Payment Voucher";
+        PaymentVoucher.Validate("Payment Type");
+        PaymentVoucher.Insert(true);
+
+        PaymentVoucher."Imprest No." := Imprest."No.";
+        PaymentVoucher."External Document No." := Imprest."No.";
+        PaymentVoucher.Payee := Imprest."Employee Name";
+        if PaymentVoucher.Payee = '' then
+            PaymentVoucher.Payee := Customer.Name;
+        PaymentVoucher."Payment For" := GetImprestNarration(Imprest);
+        if Imprest."Employee No" <> '' then
+            if Employee.Get(Imprest."Employee No") then
+                if Employee.Status = Employee.Status::Active then
+                    PaymentVoucher.Validate("Employee No.", Imprest."Employee No");
+
+        CurrencyCode := GetImprestCurrencyCode(Imprest);
+        SetImprestPayingBank(PaymentVoucher, Imprest."Paying Account No", CurrencyCode);
+        // The portal always saves a factor of 1, so only use a factor that is a real exchange rate
+        if (CurrencyCode <> '') and not (Imprest."Currency Factor" in [0, 1]) then
+            PaymentVoucher.Validate("Exchange Rate Factor", Imprest."Currency Factor");
+
+        if Imprest."Shortcut Dimension 1 Code" <> '' then
+            PaymentVoucher.Validate("Global Dimension 1 Code", Imprest."Shortcut Dimension 1 Code");
+        if Imprest."Shortcut Dimension 2 Code" <> '' then
+            PaymentVoucher.Validate("Global Dimension 2 Code", Imprest."Shortcut Dimension 2 Code");
+        if Imprest."Shortcut Dimension 3 Code" <> '' then begin
+            DimCode := Imprest."Shortcut Dimension 3 Code";
+            PaymentVoucher.ValidateShortcutDimCode(3, DimCode);
+        end;
+        if Imprest."Shortcut Dimension 4 Code" <> '' then begin
+            DimCode := Imprest."Shortcut Dimension 4 Code";
+            PaymentVoucher.ValidateShortcutDimCode(4, DimCode);
+        end;
+        if Imprest."Shortcut Dimension 5 Code" <> '' then
+            PaymentVoucher.Validate("Shortcut Dimension 5 Code", Imprest."Shortcut Dimension 5 Code");
+        PaymentVoucher.Modify(true);
+
+        CreatePVLinesFromImprest(PaymentVoucher, Imprest, Customer."No.");
+
+        PortalDocumentMgt.CopyDocuments(Imprest."No.", PaymentVoucher."No.");
+        CopyImprestAttachments(Imprest, PaymentVoucher."No.");
+
+        exit(PaymentVoucher."No.");
+    end;
+
+    local procedure CreatePVLinesFromImprest(PaymentVoucher: Record "Payment Voucher"; Imprest: Record "Purchase Header"; CustomerNo: Code[20])
+    var
+        ImprestLine: Record "Purchase Line";
+        PaymentVoucherLines: Record "Payment Voucher Lines";
+        LineNo: Integer;
+    begin
+        ImprestLine.SetRange("Document Type", Imprest."Document Type");
+        ImprestLine.SetRange("Document No.", Imprest."No.");
+        ImprestLine.SetFilter("Line Amount", '<>%1', 0);
+        if not ImprestLine.FindSet() then
+            Error(ImprestNoAmountErr, Imprest."No.");
+
+        repeat
+            LineNo += 10000;
+            PaymentVoucherLines.Init();
+            PaymentVoucherLines."Voucher No." := PaymentVoucher."No.";
+            PaymentVoucherLines."Line No." := LineNo;
+            PaymentVoucherLines.Validate("Account Type", PaymentVoucherLines."Account Type"::Customer);
+            PaymentVoucherLines.Validate("Account No", CustomerNo);
+            PaymentVoucherLines.Description := GetImprestLineDescription(ImprestLine, PaymentVoucher."Payment For");
+
+            // The voucher lines filter dimensions 4 and 5 on grant and activity, imprests on budget line,
+            // so the codes are assigned directly and only checked against the dimension values.
+            PaymentVoucherLines."Global Dimension 1 Code" := Imprest."Shortcut Dimension 1 Code";
+            PaymentVoucherLines."Global Dimension 2 Code" := Imprest."Shortcut Dimension 2 Code";
+            PaymentVoucherLines."Shortcut Dimension 3 Code" := Imprest."Shortcut Dimension 3 Code";
+            PaymentVoucherLines."Shortcut Dimension 4 Code" := Imprest."Shortcut Dimension 4 Code";
+            PaymentVoucherLines."ShortcutDimCode[5]" := Imprest."Shortcut Dimension 5 Code";
+            PaymentVoucherLines."Dimension Set ID" := PaymentVoucher."Dimension Set ID";
+
+            PaymentVoucherLines.Validate(Amount, ImprestLine."Line Amount");
+            PaymentVoucherLines.Insert(true);
+        until ImprestLine.Next() = 0;
+    end;
+
+    local procedure GetImprestNarration(Imprest: Record "Purchase Header"): Text[250]
+    begin
+        if Imprest.Narration <> '' then
+            exit(CopyStr(Imprest.Narration, 1, 250));
+        if Imprest.Description <> '' then
+            exit(CopyStr(Imprest.Description, 1, 250));
+        if Imprest.Purpose <> '' then
+            exit(Imprest.Purpose);
+        exit(Imprest."Posting Description");
+    end;
+
+    local procedure GetImprestLineDescription(ImprestLine: Record "Purchase Line"; DefaultDescription: Text): Text[500]
+    begin
+        if (ImprestLine.Description <> '') and (ImprestLine."Description 2" <> '') then
+            exit(ImprestLine.Description + ' - ' + ImprestLine."Description 2");
+        if ImprestLine.Description <> '' then
+            exit(ImprestLine.Description);
+        if ImprestLine."Description 2" <> '' then
+            exit(ImprestLine."Description 2");
+        exit(CopyStr(DefaultDescription, 1, 500));
+    end;
+
+    local procedure GetImprestCurrencyCode(Imprest: Record "Purchase Header"): Code[10]
+    var
+        GeneralLedgerSetup: Record "General Ledger Setup";
+    begin
+        // Portal imprests carry the local currency code (KES); vouchers use blank for local currency
+        GeneralLedgerSetup.Get();
+        if Imprest."Currency Code" = GeneralLedgerSetup."LCY Code" then
+            exit('');
+        exit(Imprest."Currency Code");
+    end;
+
+    local procedure SetImprestPayingBank(var PaymentVoucher: Record "Payment Voucher"; BankNo: Code[20]; CurrencyCode: Code[10])
+    var
+        BankAccount: Record "Bank Account";
+    begin
+        // Selecting a bank changes the voucher to the bank's currency, so only prefill a bank in the
+        // imprest currency. Otherwise the bank is left blank for the user to choose.
+        if BankNo <> '' then
+            if BankAccount.Get(BankNo) then
+                if BankAccount."Currency Code" = CurrencyCode then begin
+                    PaymentVoucher.Validate("Paying Bank", BankNo);
+                    exit;
+                end;
+        PaymentVoucher.Validate("Currency Code", CurrencyCode);
+    end;
+
+    local procedure CopyImprestAttachments(Imprest: Record "Purchase Header"; VoucherNo: Code[30])
+    var
+        FromAttachment: Record "Document Attachment";
+        ToAttachment: Record "Document Attachment";
+    begin
+        // Files attached with the standard Business Central attachments, if any
+        FromAttachment.SetRange("Table ID", Database::"Purchase Header");
+        FromAttachment.SetRange("Document Type", FromAttachment."Document Type"::Quote);
+        FromAttachment.SetRange("No.", Imprest."No.");
+        if FromAttachment.FindSet() then
+            repeat
+                ToAttachment := FromAttachment;
+                ToAttachment.ID := 0;
+                ToAttachment."Table ID" := Database::"Payment Voucher";
+                ToAttachment."No." := CopyStr(VoucherNo, 1, MaxStrLen(ToAttachment."No."));
+                ToAttachment.Insert(true);
+            until FromAttachment.Next() = 0;
+    end;
+
+    /// <summary>
+    /// Marks the imprest behind a posted voucher, and its mission proposal, as completed.
+    /// </summary>
+    procedure CompleteImprest(PaymentVoucher: Record "Payment Voucher")
+    var
+        Imprest: Record "Purchase Header";
+        MissionProposal: Record "Purchase Header";
+    begin
+        if PaymentVoucher."Imprest No." = '' then
+            exit;
+        if not Imprest.Get(Imprest."Document Type"::Quote, PaymentVoucher."Imprest No.") then
+            exit;
+
+        Imprest.Completed := true;
+        Imprest.Posted := true;
+        Imprest."Posted By" := PaymentVoucher."Posted By";
+        Imprest."Posted On" := PaymentVoucher."Posted On";
+        Imprest.Modify();
+
+        if Imprest."Mission Proposal No" = '' then
+            exit;
+        MissionProposal.SetRange("No.", Imprest."Mission Proposal No");
+        if MissionProposal.FindFirst() then begin
+            MissionProposal.Completed := true;
+            MissionProposal."Imprest No" := CopyStr(Imprest."No.", 1, MaxStrLen(MissionProposal."Imprest No"));
+            MissionProposal.Modify();
+        end;
     end;
 
     procedure PostPaymentVoucher(var PaymentVoucher: Record "Payment Voucher")
@@ -138,6 +360,7 @@ codeunit 50011 "Payment Voucher Management"
         PaymentVoucher."Posted On" := Today;
         PaymentVoucher."Time Posted" := Time;
         PaymentVoucher.Modify();
+        CompleteImprest(PaymentVoucher);
 
         OnAfterPostPaymentVoucher(PaymentVoucher);
     end;
@@ -226,7 +449,7 @@ codeunit 50011 "Payment Voucher Management"
         GenJournalLine."Journal Template Name" := JTemplate;
         GenJournalLine."Journal Batch Name" := JBatch;
         GenJournalLine."Line No." := LineNo;
-        GenJournalLine."Document Type" := GenJournalLine."Document Type"::Payment;
+        GenJournalLine."Document Type" := GetJournalDocumentType(PaymentVoucher."No.");
         GenJournalLine."Document No." := PaymentVoucher."No.";
         GenJournalLine."Posting Date" := PaymentVoucher."Posting Date";
         GenJournalLine."Document Date" := PaymentVoucher."Voucher Date";
@@ -259,6 +482,19 @@ codeunit 50011 "Payment Voucher Management"
 
         OnBeforeInsertPVJournalLine(GenJournalLine, PaymentVoucher);
         GenJournalLine.Insert(true);
+    end;
+
+    local procedure GetJournalDocumentType(VoucherNo: Code[30]): Enum "Gen. Journal Document Type"
+    var
+        PaymentVoucherLines: Record "Payment Voucher Lines";
+    begin
+        // Business Central rejects a Payment that debits a customer, e.g. an imprest paid to staff.
+        // All lines of a voucher must share one type to balance, so such vouchers post without a type.
+        PaymentVoucherLines.SetRange("Voucher No.", VoucherNo);
+        PaymentVoucherLines.SetRange("Account Type", PaymentVoucherLines."Account Type"::Customer);
+        if PaymentVoucherLines.IsEmpty() then
+            exit(Enum::"Gen. Journal Document Type"::Payment);
+        exit(Enum::"Gen. Journal Document Type"::" ");
     end;
 
     local procedure GetDeductionAccount(PaymentVoucher: Record "Payment Voucher"; PaymentVoucherLines: Record "Payment Voucher Lines"; VATProdPostingGroup: Code[20]): Code[20]
@@ -328,5 +564,56 @@ codeunit 50011 "Payment Voucher Management"
     [IntegrationEvent(false, false)]
     local procedure OnBeforeInsertPVJournalLine(var GenJournalLine: Record "Gen. Journal Line"; PaymentVoucher: Record "Payment Voucher")
     begin
+    end;
+
+    /// <summary>
+    /// Returns the name of dimension 1-8 as set up in General Ledger Setup, e.g. Fund, Program or Department.
+    /// </summary>
+    procedure GetDimensionName(DimNo: Integer): Text
+    var
+        GeneralLedgerSetup: Record "General Ledger Setup";
+        Dimension: Record Dimension;
+        DimensionCode: Code[20];
+    begin
+        GeneralLedgerSetup.Get();
+        case DimNo of
+            1:
+                DimensionCode := GeneralLedgerSetup."Global Dimension 1 Code";
+            2:
+                DimensionCode := GeneralLedgerSetup."Global Dimension 2 Code";
+            3:
+                DimensionCode := GeneralLedgerSetup."Shortcut Dimension 3 Code";
+            4:
+                DimensionCode := GeneralLedgerSetup."Shortcut Dimension 4 Code";
+            5:
+                DimensionCode := GeneralLedgerSetup."Shortcut Dimension 5 Code";
+            6:
+                DimensionCode := GeneralLedgerSetup."Shortcut Dimension 6 Code";
+            7:
+                DimensionCode := GeneralLedgerSetup."Shortcut Dimension 7 Code";
+            8:
+                DimensionCode := GeneralLedgerSetup."Shortcut Dimension 8 Code";
+        end;
+        if not Dimension.Get(DimensionCode) then
+            exit(DimensionCode);
+        if Dimension.Name = '' then
+            exit(Dimension.Code);
+        exit(Dimension.Name);
+    end;
+
+    /// <summary>
+    /// Returns the name of a dimension value, e.g. Finance for department FI.
+    /// </summary>
+    procedure GetDimensionValueName(DimNo: Integer; DimValueCode: Code[50]): Text
+    var
+        DimensionValue: Record "Dimension Value";
+    begin
+        if DimValueCode = '' then
+            exit('');
+        DimensionValue.SetRange("Global Dimension No.", DimNo);
+        DimensionValue.SetRange(Code, CopyStr(DimValueCode, 1, MaxStrLen(DimensionValue.Code)));
+        if DimensionValue.FindFirst() then
+            exit(DimensionValue.Name);
+        exit('');
     end;
 }

@@ -568,7 +568,7 @@
                             <Paragraph>
                               <TextRuns>
                                 <TextRun>
-                                  <Value>Sub-Office</Value>
+                                  <Value>=First(Fields!dimcaption1.Value, "DataSet_Result")</Value>
                                   <Style>
                                     <FontFamily>Segoe UI</FontFamily>
                                     <FontSize>9pt</FontSize>
@@ -622,7 +622,7 @@
                             <Paragraph>
                               <TextRuns>
                                 <TextRun>
-                                  <Value>Grant</Value>
+                                  <Value>=First(Fields!dimcaption2.Value, "DataSet_Result")</Value>
                                   <Style>
                                     <FontFamily>Segoe UI</FontFamily>
                                     <FontSize>9pt</FontSize>
@@ -676,7 +676,7 @@
                             <Paragraph>
                               <TextRuns>
                                 <TextRun>
-                                  <Value>Partner</Value>
+                                  <Value>=First(Fields!dimcaption5.Value, "DataSet_Result")</Value>
                                   <Style>
                                     <FontFamily>Segoe UI</FontFamily>
                                     <FontSize>9pt</FontSize>
@@ -1220,7 +1220,7 @@
                             <Paragraph>
                               <TextRuns>
                                 <TextRun>
-                                  <Value>=Fields!shortcutdim3.Value</Value>
+                                  <Value>=Fields!shortcutdim2.Value</Value>
                                   <Style>
                                     <FontFamily>Segoe UI</FontFamily>
                                     <FontSize>8pt</FontSize>
@@ -3673,20 +3673,14 @@ End Function
         <Field Name="Amount_in_Words">
           <DataField>Amount_in_Words</DataField>
         </Field>
-        <Field Name="shortcutdim1">
-          <DataField>shortcutdim1</DataField>
+        <Field Name="dimcaption1">
+          <DataField>dimcaption1</DataField>
         </Field>
-        <Field Name="shortcutdim2">
-          <DataField>shortcutdim2</DataField>
+        <Field Name="dimcaption2">
+          <DataField>dimcaption2</DataField>
         </Field>
-        <Field Name="shortcutdim3">
-          <DataField>shortcutdim3</DataField>
-        </Field>
-        <Field Name="shortcutdim4">
-          <DataField>shortcutdim4</DataField>
-        </Field>
-        <Field Name="shortcutdim5">
-          <DataField>shortcutdim5</DataField>
+        <Field Name="dimcaption5">
+          <DataField>dimcaption5</DataField>
         </Field>
         <Field Name="AccountType_PaymentVoucherLines">
           <DataField>AccountType_PaymentVoucherLines</DataField>
@@ -3792,6 +3786,21 @@ End Function
         </Field>
         <Field Name="ShortcutDimCode_5_">
           <DataField>ShortcutDimCode_5_</DataField>
+        </Field>
+        <Field Name="shortcutdim1">
+          <DataField>shortcutdim1</DataField>
+        </Field>
+        <Field Name="shortcutdim2">
+          <DataField>shortcutdim2</DataField>
+        </Field>
+        <Field Name="shortcutdim3">
+          <DataField>shortcutdim3</DataField>
+        </Field>
+        <Field Name="shortcutdim4">
+          <DataField>shortcutdim4</DataField>
+        </Field>
+        <Field Name="shortcutdim5">
+          <DataField>shortcutdim5</DataField>
         </Field>
       </Fields>
       <Query>

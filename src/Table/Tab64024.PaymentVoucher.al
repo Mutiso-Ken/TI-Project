@@ -390,6 +390,12 @@ table 64024 "Payment Voucher"
             Editable = false;
             TableRelation = "Purchase Header"."No." where("Document Type" = const(Quote), PM = const(true));
         }
+        field(54; "Imprest No."; Code[20])
+        {
+            Caption = 'Imprest No.';
+            Editable = false;
+            TableRelation = "Purchase Header"."No." where("Document Type" = const(Quote), IM = const(true));
+        }
     }
 
     keys

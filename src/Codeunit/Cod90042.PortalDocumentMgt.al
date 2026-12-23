@@ -81,6 +81,8 @@ codeunit 90042 "Portal Document Mgt."
         if SourceDocument.FindSet() then
             repeat
                 NewDocument.Init();
+                // Init keeps the primary key: reset it so each copy gets its own auto-increment number
+                NewDocument."Line No" := 0;
                 NewDocument.TransferFields(SourceDocument, false);
                 NewDocument."Document Number" := ToDocumentNo;
                 NewDocument."Source Document No." := FromDocumentNo;
@@ -102,7 +104,23 @@ codeunit 90042 "Portal Document Mgt."
     end;
 
     procedure OpenFile(PortalDocument: Record "Portal Documents")
+    var
+        FileManagement: Codeunit "File Management";
+        TempBlob: Codeunit "Temp Blob";
+        InStream: InStream;
+        FileName: Text;
     begin
+        // Read the file from the server folder: the portal link requires a portal login,
+        // which BC users may not have. The link is only used if BC cannot reach the file.
+        if PortalDocument."Original File Path" <> '' then
+            if FileManagement.ServerFileExists(PortalDocument."Original File Path") then begin
+                FileManagement.BLOBImportFromServerFile(TempBlob, PortalDocument."Original File Path");
+                TempBlob.CreateInStream(InStream);
+                FileName := PortalDocument."Original File Name";
+                DownloadFromStream(InStream, '', '', '', FileName);
+                exit;
+            end;
+
         if PortalDocument."Local Url" = '' then begin
             Message(NoLinkMsg);
             exit;

@@ -96,6 +96,24 @@ Page 80101 "Payment Memo Card"
                     Importance = Promoted;
                     OptionCaption = 'Open,Released,Pending Approval';
                 }
+                field(Posted; Rec.Posted)
+                {
+                    ApplicationArea = Basic;
+                    Editable = false;
+                    ToolTip = 'Specifies whether a payment voucher has been raised from this payment memo.';
+                }
+                field("Posted By"; Rec."Posted By")
+                {
+                    ApplicationArea = Basic;
+                    Editable = false;
+                    ToolTip = 'Specifies who raised the payment voucher.';
+                }
+                field("Posted On"; Rec."Posted On")
+                {
+                    ApplicationArea = Basic;
+                    Editable = false;
+                    ToolTip = 'Specifies when the payment voucher was raised.';
+                }
             }
             systempart(Control18; Notes)
             {
@@ -236,7 +254,8 @@ Page 80101 "Payment Memo Card"
                     Promoted = true;
                     PromotedCategory = Process;
                     PromotedIsBig = true;
-                    ToolTip = 'Create a payment voucher from this payment memo. The narration, payee, dimensions and attachments are copied to the voucher.';
+                    Enabled = Rec.Status = Rec.Status::Released;
+                    ToolTip = 'Create a payment voucher from this approved payment memo. The narration, payee, dimensions and attachments are copied to the voucher, and the memo is marked as posted.';
 
                     trigger OnAction()
                     var
@@ -248,6 +267,7 @@ Page 80101 "Payment Memo Card"
                             exit;
                         PVNo := PaymentVoucherManagement.CreatePVFromPaymentMemo(Rec);
                         Commit();
+                        CurrPage.Update(false);
                         Message(PVRaisedMsg, PVNo, Rec."No.");
                         if PaymentVoucher.Get(PVNo) then
                             Page.Run(Page::"Payment Voucher Card", PaymentVoucher);

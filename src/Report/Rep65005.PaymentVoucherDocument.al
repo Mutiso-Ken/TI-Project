@@ -175,19 +175,13 @@ report 65005 "Payment Voucher Document"
             column(Amount_in_Words; AmountInWords)
             {
             }
-            column(shortcutdim1; ShortcutDimName[1])
+            column(dimcaption1; DimCaption[1])
             {
             }
-            column(shortcutdim2; ShortcutDimName[2])
+            column(dimcaption2; DimCaption[2])
             {
             }
-            column(shortcutdim3; ShortcutDimName[3])
-            {
-            }
-            column(shortcutdim4; ShortcutDimName[4])
-            {
-            }
-            column(shortcutdim5; ShortcutDimName[5])
+            column(dimcaption5; DimCaption[5])
             {
             }
             dataitem("Payment Voucher Lines"; "Payment Voucher Lines")
@@ -273,6 +267,21 @@ report 65005 "Payment Voucher Document"
                 column(ShortcutDimCode_5_; "ShortcutDimCode[5]")
                 {
                 }
+                column(shortcutdim1; ShortcutDimName[1])
+                {
+                }
+                column(shortcutdim2; ShortcutDimName[2])
+                {
+                }
+                column(shortcutdim3; ShortcutDimName[3])
+                {
+                }
+                column(shortcutdim4; ShortcutDimName[4])
+                {
+                }
+                column(shortcutdim5; ShortcutDimName[5])
+                {
+                }
 
                 trigger OnAfterGetRecord()
                 begin
@@ -285,11 +294,20 @@ report 65005 "Payment Voucher Document"
                         VendorInvoiceNo := PurchInvHeader."Vendor Invoice No.";
 
                     Clear(ShortcutDimName);
-                    ShortcutDimName[1] := GetDimValueName(1, "Global Dimension 1 Code", false);
-                    ShortcutDimName[2] := GetDimValueName(2, "Global Dimension 2 Code", false);
-                    ShortcutDimName[3] := GetDimValueName(3, "Shortcut Dimension 3 Code", false);
-                    ShortcutDimName[4] := GetDimValueName(4, "Shortcut Dimension 4 Code", false);
-                    ShortcutDimName[5] := GetDimValueName(5, "ShortcutDimCode[5]", true);
+                    // Same rule as posting: lines without their own dimensions use the voucher header's
+                    if ("Global Dimension 1 Code" = '') and ("Global Dimension 2 Code" = '') then begin
+                        ShortcutDimName[1] := PaymentVoucherManagement.GetDimensionValueName(1, "Payment Voucher"."Global Dimension 1 Code");
+                        ShortcutDimName[2] := PaymentVoucherManagement.GetDimensionValueName(2, "Payment Voucher"."Global Dimension 2 Code");
+                    end else begin
+                        ShortcutDimName[1] := PaymentVoucherManagement.GetDimensionValueName(1, "Global Dimension 1 Code");
+                        ShortcutDimName[2] := PaymentVoucherManagement.GetDimensionValueName(2, "Global Dimension 2 Code");
+                    end;
+                    ShortcutDimName[3] := PaymentVoucherManagement.GetDimensionValueName(3, "Shortcut Dimension 3 Code");
+                    ShortcutDimName[4] := PaymentVoucherManagement.GetDimensionValueName(4, "Shortcut Dimension 4 Code");
+                    if "ShortcutDimCode[5]" <> '' then
+                        ShortcutDimName[5] := PaymentVoucherManagement.GetDimensionValueName(5, "ShortcutDimCode[5]")
+                    else
+                        ShortcutDimName[5] := PaymentVoucherManagement.GetDimensionValueName(5, "Payment Voucher"."Shortcut Dimension 5 Code");
                 end;
             }
 
@@ -297,6 +315,9 @@ report 65005 "Payment Voucher Document"
             begin
                 CompanyInformation.Get();
                 CompanyInformation.CalcFields(Picture);
+                DimCaption[1] := PaymentVoucherManagement.GetDimensionName(1);
+                DimCaption[2] := PaymentVoucherManagement.GetDimensionName(2);
+                DimCaption[5] := PaymentVoucherManagement.GetDimensionName(5);
             end;
 
             trigger OnAfterGetRecord()
@@ -361,6 +382,7 @@ report 65005 "Payment Voucher Document"
         ApproverEmployee3: Record "HR Employees";
         ApproverEmployee4: Record "HR Employees";
         ApproverEmployee5: Record "HR Employees";
+        PaymentVoucherManagement: Codeunit "Payment Voucher Management";
         SenderID: Code[50];
         DateTimeSend: Text;
         ApproverID: array[5] of Code[50];
@@ -369,6 +391,7 @@ report 65005 "Payment Voucher Document"
         AmountInWords: Text;
         VendorInvoiceNo: Code[50];
         ShortcutDimName: array[5] of Text;
+        DimCaption: array[5] of Text;
 
     local procedure GetEmployeeSignature(UserID: Code[50]; var HREmployee: Record "HR Employees")
     begin
@@ -378,20 +401,5 @@ report 65005 "Payment Voucher Document"
         HREmployee.SetRange("User ID", UserID);
         if HREmployee.FindFirst() then
             HREmployee.CalcFields(Signature);
-    end;
-
-    local procedure GetDimValueName(GlobalDimNo: Integer; DimValueCode: Code[20]; UsePartnerCode: Boolean): Text
-    var
-        DimValue: Record "Dimension Value";
-    begin
-        if DimValueCode = '' then
-            exit('');
-        DimValue.SetRange("Global Dimension No.", GlobalDimNo);
-        DimValue.SetRange(Code, DimValueCode);
-        if not DimValue.FindFirst() then
-            exit('');
-        if UsePartnerCode then
-            exit(DimValue."Unique Partner");
-        exit(DimValue.Name);
     end;
 }

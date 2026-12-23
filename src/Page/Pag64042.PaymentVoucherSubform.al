@@ -44,22 +44,67 @@ page 64042 "Payment Voucher Subform"
                 field("Global Dimension 1 Code"; Rec."Global Dimension 1 Code")
                 {
                     ApplicationArea = All;
+                    Visible = DimVisible1;
+                }
+                field(Dim1ValueName; PaymentVoucherManagement.GetDimensionValueName(1, Rec."Global Dimension 1 Code"))
+                {
+                    ApplicationArea = All;
+                    CaptionClass = '3,' + PaymentVoucherManagement.GetDimensionName(1) + ' Name';
+                    Editable = false;
+                    Visible = DimVisible1;
+                    ToolTip = 'Specifies the name of the selected dimension value.';
                 }
                 field("Global Dimension 2 Code"; Rec."Global Dimension 2 Code")
                 {
                     ApplicationArea = All;
+                    Visible = DimVisible2;
+                }
+                field(Dim2ValueName; PaymentVoucherManagement.GetDimensionValueName(2, Rec."Global Dimension 2 Code"))
+                {
+                    ApplicationArea = All;
+                    CaptionClass = '3,' + PaymentVoucherManagement.GetDimensionName(2) + ' Name';
+                    Editable = false;
+                    Visible = DimVisible2;
+                    ToolTip = 'Specifies the name of the selected dimension value.';
                 }
                 field("Shortcut Dimension 3 Code"; Rec."Shortcut Dimension 3 Code")
                 {
                     ApplicationArea = All;
+                    Visible = DimVisible3;
+                }
+                field(Dim3ValueName; PaymentVoucherManagement.GetDimensionValueName(3, Rec."Shortcut Dimension 3 Code"))
+                {
+                    ApplicationArea = All;
+                    CaptionClass = '3,' + PaymentVoucherManagement.GetDimensionName(3) + ' Name';
+                    Editable = false;
+                    Visible = DimVisible3;
+                    ToolTip = 'Specifies the name of the selected dimension value.';
                 }
                 field("Shortcut Dimension 4 Code"; Rec."Shortcut Dimension 4 Code")
                 {
                     ApplicationArea = All;
+                    Visible = DimVisible4;
+                }
+                field(Dim4ValueName; PaymentVoucherManagement.GetDimensionValueName(4, Rec."Shortcut Dimension 4 Code"))
+                {
+                    ApplicationArea = All;
+                    CaptionClass = '3,' + PaymentVoucherManagement.GetDimensionName(4) + ' Name';
+                    Editable = false;
+                    Visible = DimVisible4;
+                    ToolTip = 'Specifies the name of the selected dimension value.';
                 }
                 field("ShortcutDimCode[5]"; Rec."ShortcutDimCode[5]")
                 {
                     ApplicationArea = All;
+                    Visible = DimVisible5;
+                }
+                field(Dim5ValueName; PaymentVoucherManagement.GetDimensionValueName(5, Rec."ShortcutDimCode[5]"))
+                {
+                    ApplicationArea = All;
+                    CaptionClass = '3,' + PaymentVoucherManagement.GetDimensionName(5) + ' Name';
+                    Editable = false;
+                    Visible = DimVisible5;
+                    ToolTip = 'Specifies the name of the selected dimension value.';
                 }
                 field("Budget Amount"; Rec."Budget Amount")
                 {
@@ -125,6 +170,15 @@ page 64042 "Payment Voucher Subform"
         }
     }
 
+    trigger OnOpenPage()
+    var
+        DimensionManagement: Codeunit DimensionManagement;
+    begin
+        // Only show the dimensions that are set up in General Ledger Setup
+        DimensionManagement.UseShortcutDims(
+            DimVisible1, DimVisible2, DimVisible3, DimVisible4, DimVisible5, DimVisible6, DimVisible7, DimVisible8);
+    end;
+
     trigger OnNewRecord(BelowxRec: Boolean)
     begin
         SetEditControls();
@@ -140,7 +194,16 @@ page 64042 "Payment Voucher Subform"
 
     var
         PV: Record "Payment Voucher";
+        PaymentVoucherManagement: Codeunit "Payment Voucher Management";
         EditAppliesTo: Boolean;
+        DimVisible1: Boolean;
+        DimVisible2: Boolean;
+        DimVisible3: Boolean;
+        DimVisible4: Boolean;
+        DimVisible5: Boolean;
+        DimVisible6: Boolean;
+        DimVisible7: Boolean;
+        DimVisible8: Boolean;
         WVATAlreadyPostedErr: Label 'Withholding VAT for invoice %1 was already deducted on posted payment voucher %2.', Comment = '%1 = invoice no., %2 = voucher no.';
 
     local procedure RestrictDoubleWithholding()

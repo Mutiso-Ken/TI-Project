@@ -108,17 +108,38 @@ page 64041 "Payment Voucher Card"
                     Editable = HeaderEditable;
                     ShowMandatory = true;
                 }
+                field(Dim1ValueName; PaymentVoucherManagement.GetDimensionValueName(1, Rec."Global Dimension 1 Code"))
+                {
+                    ApplicationArea = All;
+                    CaptionClass = '3,' + PaymentVoucherManagement.GetDimensionName(1) + ' Name';
+                    Editable = false;
+                    ToolTip = 'Specifies the name of the selected dimension value.';
+                }
                 field("Global Dimension 2 Code"; Rec."Global Dimension 2 Code")
                 {
                     ApplicationArea = All;
                     Editable = HeaderEditable;
                     ShowMandatory = true;
                 }
+                field(Dim2ValueName; PaymentVoucherManagement.GetDimensionValueName(2, Rec."Global Dimension 2 Code"))
+                {
+                    ApplicationArea = All;
+                    CaptionClass = '3,' + PaymentVoucherManagement.GetDimensionName(2) + ' Name';
+                    Editable = false;
+                    ToolTip = 'Specifies the name of the selected dimension value.';
+                }
                 field("Shortcut Dimension 5 Code"; Rec."Shortcut Dimension 5 Code")
                 {
                     ApplicationArea = All;
                     Editable = HeaderEditable;
                     ToolTip = 'Specifies the department (dimension 5) for the payment voucher.';
+                }
+                field(Dim5ValueName; PaymentVoucherManagement.GetDimensionValueName(5, Rec."Shortcut Dimension 5 Code"))
+                {
+                    ApplicationArea = All;
+                    CaptionClass = '3,' + PaymentVoucherManagement.GetDimensionName(5) + ' Name';
+                    Editable = false;
+                    ToolTip = 'Specifies the name of the selected dimension value.';
                 }
                 field("Approval Entries"; Rec."Approval Entries")
                 {
@@ -142,6 +163,11 @@ page 64041 "Payment Voucher Card"
                 {
                     ApplicationArea = All;
                     ToolTip = 'Specifies the payment memo this voucher was raised from.';
+                }
+                field("Imprest No."; Rec."Imprest No.")
+                {
+                    ApplicationArea = All;
+                    ToolTip = 'Specifies the imprest request this voucher was raised from.';
                 }
                 field("Payment Configuration"; Rec."Payment Configuration")
                 {
@@ -207,12 +233,6 @@ page 64041 "Payment Voucher Card"
                 SubPageLink = "Voucher No." = field("No.");
                 UpdatePropagation = Both;
             }
-            part(PortalAttachments; "Document Attachments Part")
-            {
-                ApplicationArea = All;
-                Caption = 'Attachments';
-                SubPageLink = "Document Number" = field("No.");
-            }
             group(Trail)
             {
                 Caption = 'Audit Trail';
@@ -241,10 +261,16 @@ page 64041 "Payment Voucher Card"
         }
         area(factboxes)
         {
-            part("Attached Documents"; "Doc. Attachment List Factbox")
+            part(PortalAttachments; "Document Attachments Part")
             {
                 ApplicationArea = All;
                 Caption = 'Attachments';
+                SubPageLink = "Document Number" = field("No.");
+            }
+            part("Attached Documents"; "Doc. Attachment List Factbox")
+            {
+                ApplicationArea = All;
+                Caption = 'Other Attachments';
                 SubPageLink = "Table ID" = const(64024),
                               "No." = field("No.");
             }
@@ -685,6 +711,7 @@ page 64041 "Payment Voucher Card"
             Rec."Posted On" := Today;
             Rec."Time Posted" := Time;
             Rec.Modify();
+            PaymentVoucherManagement.CompleteImprest(Rec);
             Message(AlreadyPostedMsg, Rec."No.");
             exit;
         end;

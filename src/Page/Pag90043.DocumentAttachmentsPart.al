@@ -42,6 +42,7 @@ page 90043 "Document Attachments Part"
                 {
                     ApplicationArea = All;
                     Caption = 'Link';
+                    Visible = false;
                     ExtendedDatatype = URL;
                     ToolTip = 'Specifies the link to the file.';
                 }

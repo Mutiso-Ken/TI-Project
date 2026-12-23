@@ -436,109 +436,33 @@ Page 80072 "Imprest Request Card"
                 separator(Action146)
                 {
                 }
-                action(Post)
+                action(RaisePV)
                 {
                     ApplicationArea = Basic;
-                    Caption = 'Post Imprest';
+                    Caption = 'Raise PV';
                     Ellipsis = true;
-                    Image = Post;
+                    Image = MakeOrder;
                     Promoted = true;
                     PromotedCategory = Process;
+                    PromotedIsBig = true;
+                    ToolTip = 'Create a payment voucher from this imprest. The payee, narration, paying bank, currency, dimensions, lines and attachments are copied to the voucher.';
 
                     trigger OnAction()
                     var
-                        LineNo: Integer;
+                        PaymentVoucher: Record "Payment Voucher";
+                        PaymentVoucherManagement: Codeunit "Payment Voucher Management";
+                        PVNo: Code[30];
                     begin
-                        if Confirm('Are you sure you want to Post this imprest') then begin
-                            Rec.TestField(Status, Rec.Status::Released);
-                            GenJnlLine2.RESET;
-                            GenJnlLine2.SETRANGE("Journal Template Name", 'PAYMENTS');
-                            GenJnlLine2.SETRANGE("Journal Batch Name", 'IMPREST');
-                            IF GenJnlLine2.FIND THEN begin
-                                GenJnlLine2.DELETE;
-                            end;
-
-                            LineNo := LineNo + 1000;
-                            GenJnlLine.Init;
-                            GenJnlLine."Journal Template Name" := 'PAYMENTS';
-                            GenJnlLine."Journal Batch Name" := 'IMPREST';
-                            GenJnlLine."Line No." := LineNo;
-
-                            GenJnlLine."Source Code" := 'PAYMENTJNL';
-                            GenJnlLine."Posting Date" := Today;
-                            GenJnlLine."Document Type" := GenJnlLine."document type"::Invoice;
-                            GenJnlLine."Document No." := Rec."No.";
-                            GenJnlLine."External Document No." := Rec."Cheque No";
-                            GenJnlLine."Account Type" := GenJnlLine."account type"::Customer;
-                            GenJnlLine."Account No." := Rec."Account No";
-                            GenJnlLine.Validate(GenJnlLine."Account No.");
-                            GenJnlLine.Description := 'Imprest Request to: ' + Rec."Account No";
-                            Amt := 0;
-                            PurchLine.Reset;
-                            PurchLine.SetRange("Document No.", Rec."No.");
-                            if PurchLine.FindSet then begin
-                                repeat
-                                    Amt := Amt + PurchLine."Line Amount";
-                                until PurchLine.Next = 0;
-                            end;
-                            if Amt = 0 then Error('Imprest cannot have 0 amount');
-                            GenJnlLine.Amount := Amt;
-                            GenJnlLine.Validate(GenJnlLine.Amount);
-                            GenJnlLine."Bal. Account Type" := GenJnlLine."bal. account type"::"Bank Account";
-                            GenJnlLine."Bal. Account No." := Rec."Paying Account No";
-                            GenJnlLine.Validate(GenJnlLine."Bal. Account No.");
-                            //Added for Currency Codes
-                            GenJnlLine."Currency Code" := Rec."Currency Code";
-                            GenJnlLine.Validate("Currency Code");
-                            GenJnlLine."Currency Factor" := Rec."Currency Factor";
-                            GenJnlLine.Validate("Currency Factor");
-                            GenJnlLine."Shortcut Dimension 1 Code" := Rec."Shortcut Dimension 1 Code";
-                            GenJnlLine.Validate(GenJnlLine."Shortcut Dimension 1 Code");
-                            GenJnlLine."Shortcut Dimension 2 Code" := Rec."Shortcut Dimension 2 Code";
-                            GenJnlLine.Validate(GenJnlLine."Shortcut Dimension 2 Code");
-                            GenJnlLine.ValidateShortcutDimCode(3, Rec."Shortcut Dimension 3 Code");
-                            GenJnlLine.ValidateShortcutDimCode(4, Rec."Shortcut Dimension 4 Code");
-                            GenJnlLine.ValidateShortcutDimCode(5, Rec."Shortcut Dimension 5 Code");
-                            if GenJnlLine.Amount <> 0 then
-                                GenJnlLine.Insert;
-
-
-                            // GenJnlLine.RESET;
-                            // GenJnlLine.SETRANGE(GenJnlLine."Journal Template Name", 'PAYMENTS');
-                            // GenJnlLine.SETRANGE(GenJnlLine."Journal Batch Name", 'IMPREST');
-                            // CODEUNIT.RUN(CODEUNIT::"Gen. Jnl.-Post Line", GenJnlLine);
-
-
-                            Rec.Completed := true;
-                            Rec.Status := Rec.Status::Released;
-                            PurchaseHeader2.Reset;
-                            PurchaseHeader2.SetRange("No.", Rec."Mission Proposal No");
-                            if PurchaseHeader2.FindFirst then begin
-                                PurchaseHeader2.Completed := true;
-                                PurchaseHeader2."Imprest No" := Rec."No.";
-                                PurchaseHeader2.Modify;
-                            end;
-
-                            Rec.Modify;
-
-                            /* GenJnlLine2.RESET;
-                              GenJnlLine2.SETRANGE("Journal Template Name",'PAYMENTS');
-                              GenJnlLine2.SETRANGE("Journal Batch Name",'IMPREST');
-                              IF GenJnlLine2.FIND THEN
-                              GenJnlLine2.DELETE;*/
-
-                            Message('Imprest Request Posted Successfully');
-
-
-                            GenJnlLine2.Reset;
-                            GenJnlLine2.SetRange("Journal Template Name", 'PAYMENTS');
-                            GenJnlLine2.SetRange("Journal Batch Name", 'IMPREST');
-                            if GenJnlLine2.FindSet() then begin
-                                PAGE.Run(PAGE::"General Journal", GenJnlLine2);
-                            end;
-
-                        end;
-
+                        if not Confirm(RaisePVQst, false, Rec."No.") then
+                            exit;
+                        PVNo := PaymentVoucherManagement.CreatePVFromImprest(Rec);
+                        Commit();
+                        PaymentVoucher.Get(PVNo);
+                        if PaymentVoucher."Paying Bank" = '' then
+                            Message(PVRaisedNoBankMsg, PVNo, Rec."No.")
+                        else
+                            Message(PVRaisedMsg, PVNo, Rec."No.");
+                        Page.Run(Page::"Payment Voucher Card", PaymentVoucher);
                     end;
                 }
                 action(CopyDocument)
@@ -730,12 +654,11 @@ Page 80072 "Imprest Request Card"
         PurchaseLine3: Record "Purchase Line";
         PurchaseHeader: Record "Purchase Header";
         PurchasesPayablesSetup: Record "Purchases & Payables Setup";
-        GenJnlLine: Record "Gen. Journal Line";
-        Amt: Decimal;
-        PurchaseHeader2: Record "Purchase Header";
-        GenJnlLine2: Record "Gen. Journal Line";
         BudgetCat: Code[100];
         Dep: Code[100];
+        RaisePVQst: Label 'Raise a payment voucher from imprest %1?', Comment = '%1 = imprest no.';
+        PVRaisedMsg: Label 'Payment voucher %1 has been created from imprest %2.', Comment = '%1 = voucher no., %2 = imprest no.';
+        PVRaisedNoBankMsg: Label 'Payment voucher %1 has been created from imprest %2. The paying bank is blank because the imprest has no paying account in its currency. Select a bank with the same currency as the voucher.', Comment = '%1 = voucher no., %2 = imprest no.';
 
     local procedure ApproveCalcInvDisc()
     begin
